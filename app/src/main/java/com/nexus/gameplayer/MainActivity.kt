@@ -14,6 +14,7 @@ import androidx.compose.ui.Modifier
 import com.nexus.gameplayer.theme.NexusTheme
 import com.nexus.gameplayer.ui.GameItem
 import com.nexus.gameplayer.ui.HomeScreen
+import com.nexus.gameplayer.ui.SettingsScreen
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -32,24 +33,9 @@ class MainActivity : ComponentActivity() {
                 Scaffold(
                     bottomBar = {
                         NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
-                            NavigationBarItem(
-                                selected = selectedTab == 0,
-                                onClick = { selectedTab = 0 },
-                                icon = { Icon(Icons.Default.Home, null) },
-                                label = { Text("HOME") }
-                            )
-                            NavigationBarItem(
-                                selected = selectedTab == 1,
-                                onClick = { selectedTab = 1 },
-                                icon = { Icon(Icons.Default.Devices, null) },
-                                label = { Text("DEVICES") }
-                            )
-                            NavigationBarItem(
-                                selected = selectedTab == 2,
-                                onClick = { selectedTab = 2 },
-                                icon = { Icon(Icons.Default.Settings, null) },
-                                label = { Text("SETTINGS") }
-                            )
+                            NavigationBarItem(selected = selectedTab == 0, onClick = { selectedTab = 0 }, icon = { Icon(Icons.Default.Home, null) }, label = { Text("HOME") })
+                            NavigationBarItem(selected = selectedTab == 1, onClick = { selectedTab = 1 }, icon = { Icon(Icons.Default.Devices, null) }, label = { Text("DEVICES") })
+                            NavigationBarItem(selected = selectedTab == 2, onClick = { selectedTab = 2 }, icon = { Icon(Icons.Default.Settings, null) }, label = { Text("SETTINGS") })
                         }
                     }
                 ) { padding ->
@@ -60,22 +46,14 @@ class MainActivity : ComponentActivity() {
                                 isDarkTheme = isDarkTheme,
                                 isActivated = false,
                                 onToggleTheme = { isDarkTheme = !isDarkTheme },
-                                onAddGameClick = {
-                                    Toast.makeText(this@MainActivity, "Game Picker next step mein", Toast.LENGTH_SHORT).show()
-                                },
-                                onPlayGame = { game ->
-                                    Toast.makeText(this@MainActivity, "Launching ${game.name}...", Toast.LENGTH_SHORT).show()
-                                },
-                                onActivateClick = {
-                                    Toast.makeText(this@MainActivity, "Wireless ADB Milestone 3 mein", Toast.LENGTH_SHORT).show()
-                                }
+                                onAddGameClick = { Toast.makeText(this@MainActivity, "Game Picker next step mein", Toast.LENGTH_SHORT).show() },
+                                onPlayGame = { Toast.makeText(this@MainActivity, "Launching ${it.name}...", Toast.LENGTH_SHORT).show() },
+                                onActivateClick = { Toast.makeText(this@MainActivity, "Wireless ADB Milestone 3 mein", Toast.LENGTH_SHORT).show() }
                             )
                             1 -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                 Text("Keyboard & Mouse Hardware Config", color = MaterialTheme.colorScheme.onBackground)
                             }
-                            2 -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                Text("Nexus Game Player Settings", color = MaterialTheme.colorScheme.onBackground)
-                            }
+                            2 -> SettingsScreen()
                         }
                     }
                 }
