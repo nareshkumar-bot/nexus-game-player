@@ -2,6 +2,7 @@ package com.nexus.gameplayer.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
@@ -13,11 +14,16 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.absoluteValue
 
 data class GameItem(val name: String, val packageName: String)
 
@@ -25,13 +31,12 @@ data class GameItem(val name: String, val packageName: String)
 @Composable
 fun HomeScreen(
     games: List<GameItem>,
-    isDarkTheme: Boolean,
     isActivated: Boolean,
-    onToggleTheme: () -> Unit,
     onAddGameClick: () -> Unit,
     onPlayGame: (GameItem) -> Unit,
     onActivateClick: () -> Unit
 ) {
+    val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
     val pagerState = rememberPagerState(pageCount = { games.size.coerceAtLeast(1) })
 
@@ -41,22 +46,9 @@ fun HomeScreen(
             .background(colors.background)
             .padding(horizontal = 16.dp, vertical = 12.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Column {
-                Text("NEXUS GAME PLAYER", color = colors.onBackground, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
-                Text("GAMING CONTROL CENTER", color = colors.primary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-            }
-            IconButton(onClick = onToggleTheme) {
-                Icon(
-                    imageVector = if (isDarkTheme) Icons.Default.LightMode else Icons.Default.DarkMode,
-                    contentDescription = "Toggle Theme",
-                    tint = colors.primary
-                )
-            }
+        Column {
+            Text("NEXUS GAME PLAYER", color = colors.onBackground, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
+            Text("GAMING CONTROL CENTER", color = colors.primary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
         }
 
         Spacer(Modifier.height(16.dp))
@@ -65,29 +57,55 @@ fun HomeScreen(
 
         HorizontalPager(
             state = pagerState,
-            contentPadding = PaddingValues(horizontal = 36.dp),
-            pageSpacing = 14.dp,
-            modifier = Modifier.fillMaxWidth().height(210.dp)
+            contentPadding = PaddingValues(horizontal = 56.dp),
+            pageSpacing = 12.dp,
+            modifier = Modifier.fillMaxWidth().height(220.dp)
         ) { page ->
             val game = games.getOrNull(page)
+            val pageOffset = ((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction).absoluteValue.coerceIn(0f, 1f)
+            val scale = 1f - (0.16f * pageOffset)
+            val alpha = 1f - (0.35f * pageOffset)
+
             Card(
-                shape = RoundedCornerShape(20.dp),
+                shape = RoundedCornerShape(22.dp),
                 colors = CardDefaults.cardColors(containerColor = colors.surface),
-                border = BorderStroke(1.5.dp, colors.primary.copy(alpha = 0.7f)),
-                modifier = Modifier.fillMaxSize()
+                border = BorderStroke(1.5.dp, colors.primary.copy(alpha = if (pageOffset < 0.5f) 0.9f else 0.3f)),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                        this.alpha = alpha
+                    }
             ) {
                 Column(
                     modifier = Modifier.fillMaxSize().padding(16.dp),
                     verticalArrangement = Arrangement.SpaceBetween,
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Icon(Icons.Default.SportsEsports, null, tint = colors.primary, modifier = Modifier.size(64.dp))
-                    Text(game?.name ?: "No Games Added", color = colors.onSurface, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    val icon = game?.let { rememberAppIcon(context, it.packageName) }
+                    if (icon != null) {
+                        Image(
+                            bitmap = icon,
+                            contentDescription = game.name,
+                            modifier = Modifier.size(76.dp).clip(RoundedCornerShape(18.dp))
+                        )
+                    } else {
+                        Icon(Icons.Default.SportsEsports, null, tint = colors.primary, modifier = Modifier.size(68.dp))
+                    }
+                    Text(
+                        text = game?.name ?: "No Games Added",
+                        color = colors.onSurface,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                     Button(
                         onClick = { if (game != null) onPlayGame(game) else onAddGameClick() },
                         shape = RoundedCornerShape(50),
                         colors = ButtonDefaults.buttonColors(containerColor = colors.primary),
-                        modifier = Modifier.fillMaxWidth(0.7f)
+                        modifier = Modifier.fillMaxWidth(0.75f)
                     ) {
                         Icon(Icons.Default.PlayArrow, null)
                         Spacer(Modifier.width(4.dp))

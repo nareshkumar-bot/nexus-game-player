@@ -1,6 +1,9 @@
 package com.nexus.gameplayer
 
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
+import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -12,11 +15,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import com.nexus.gameplayer.data.GameStorage
+import com.nexus.gameplayer.service.FloatingOverlayService
 import com.nexus.gameplayer.theme.NexusTheme
-import com.nexus.gameplayer.ui.GameItem
-import com.nexus.gameplayer.ui.GamePickerDialog
-import com.nexus.gameplayer.ui.HomeScreen
-import com.nexus.gameplayer.ui.SettingsScreen
+import com.nexus.gameplayer.ui.*
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -25,11 +26,7 @@ class MainActivity : ComponentActivity() {
             var isDarkTheme by remember { mutableStateOf(true) }
             var selectedTab by remember { mutableIntStateOf(0) }
             var showPicker by remember { mutableStateOf(false) }
-            val games = remember {
-                mutableStateListOf<GameItem>().apply {
-                    addAll(GameStorage.loadGames(this@MainActivity))
-                }
-            }
+            val games = remember { mutableStateListOf<GameItem>().apply { addAll(GameStorage.loadGames(this@MainActivity)) } }
             val installedApps = remember { GameStorage.getInstalledApps(this@MainActivity) }
 
             NexusTheme(darkTheme = isDarkTheme) {
@@ -46,26 +43,25 @@ class MainActivity : ComponentActivity() {
                         when (selectedTab) {
                             0 -> HomeScreen(
                                 games = games,
-                                isDarkTheme = isDarkTheme,
                                 isActivated = false,
-                                onToggleTheme = { isDarkTheme = !isDarkTheme },
                                 onAddGameClick = { showPicker = true },
                                 onPlayGame = { game ->
-                                    val launch = packageManager.getLaunchIntentForPackage(game.packageName)
-                                    if (launch != null) {
-                                        startActivity(launch)
+                                    if (!Settings.canDrawOverlays(this@MainActivity)) {
+                                        Toast.makeText(this@MainActivity, "Overlay permission allow karo", Toast.LENGTH_LONG).show()
+                                        startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
                                     } else {
-                                        Toast.makeText(this@MainActivity, "Game not installed!", Toast.LENGTH_SHORT).show()
+                                        startForegroundService(Intent(this@MainActivity, FloatingOverlayService::class.java))
+                                        val launch = packageManager.getLaunchIntentForPackage(game.packageName)
+                                        if (launch != null) startActivity(launch)
+                                        else Toast.makeText(this@MainActivity, "Game not installed!", Toast.LENGTH_SHORT).show()
                                     }
                                 },
-                                onActivateClick = {
-                                    Toast.makeText(this@MainActivity, "Wireless ADB Milestone 3 mein", Toast.LENGTH_SHORT).show()
-                                }
+                                onActivateClick = { Toast.makeText(this@MainActivity, "Wireless ADB Milestone 3 mein", Toast.LENGTH_SHORT).show() }
                             )
                             1 -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                 Text("Keyboard & Mouse Hardware Config", color = MaterialTheme.colorScheme.onBackground)
                             }
-                            2 -> SettingsScreen()
+                            2 -> SettingsScreen(isDarkTheme = isDarkTheme, onToggleTheme = { isDarkTheme = !isDarkTheme })
                         }
                     }
                 }

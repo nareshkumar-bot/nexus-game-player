@@ -25,7 +25,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 @Composable
-fun SettingsScreen() {
+fun SettingsScreen(isDarkTheme: Boolean, onToggleTheme: () -> Unit) {
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
     var activationMode by remember { mutableStateOf("Wireless (Inbuilt)") }
@@ -50,6 +50,15 @@ fun SettingsScreen() {
 
         Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = colors.surface)) {
             Column(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("Dark Mode", color = colors.onSurface, fontSize = 15.sp)
+                    Switch(checked = isDarkTheme, onCheckedChange = { onToggleTheme() })
+                }
+                HorizontalDivider(color = colors.background)
                 SettingRow("Activation Mode", activationMode) { showModeDialog = true }
                 HorizontalDivider(color = colors.background)
                 SettingRow("Permissions Management", "Overlay") {
@@ -66,6 +75,10 @@ fun SettingsScreen() {
                     Switch(checked = touchCompat, onCheckedChange = { touchCompat = it })
                 }
                 HorizontalDivider(color = colors.background)
+                SettingRow("Official Telegram", "Join @nexusNstudio") {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://t.me/nexusNstudio")))
+                }
+                HorizontalDivider(color = colors.background)
                 SettingRow("Reset All Settings", "") {
                     touchCompat = false
                     activationMode = "Wireless (Inbuilt)"
@@ -80,17 +93,9 @@ fun SettingsScreen() {
 
         Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = colors.surface)) {
             Column(modifier = Modifier.fillMaxWidth().padding(14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    "Model: ${Build.MODEL} | Android ${Build.VERSION.RELEASE} | ${dm.heightPixels}x${dm.widthPixels}",
-                    color = colors.onSurfaceVariant,
-                    fontSize = 11.sp
-                )
+                Text("Model: ${Build.MODEL} | Android ${Build.VERSION.RELEASE} | ${dm.heightPixels}x${dm.widthPixels}", color = colors.onSurfaceVariant, fontSize = 11.sp)
                 Spacer(Modifier.height(4.dp))
-                Text(
-                    "Total RAM: ${totalMb}MB | Available: ${availMb}MB",
-                    color = colors.onSurfaceVariant,
-                    fontSize = 11.sp
-                )
+                Text("Total RAM: ${totalMb}MB | Available: ${availMb}MB", color = colors.onSurfaceVariant, fontSize = 11.sp)
             }
         }
     }
@@ -103,10 +108,9 @@ fun SettingsScreen() {
             text = {
                 Column {
                     modes.forEach { mode ->
-                        TextButton(
-                            onClick = { activationMode = mode; showModeDialog = false },
-                            modifier = Modifier.fillMaxWidth()
-                        ) { Text(mode) }
+                        TextButton(onClick = { activationMode = mode; showModeDialog = false }, modifier = Modifier.fillMaxWidth()) {
+                            Text(mode)
+                        }
                     }
                 }
             },
