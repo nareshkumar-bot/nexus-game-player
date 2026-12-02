@@ -11,8 +11,10 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.nexus.gameplayer.data.GameStorage
 import com.nexus.gameplayer.theme.NexusTheme
 import com.nexus.gameplayer.ui.GameItem
+import com.nexus.gameplayer.ui.GamePickerDialog
 import com.nexus.gameplayer.ui.HomeScreen
 import com.nexus.gameplayer.ui.SettingsScreen
 
@@ -22,12 +24,13 @@ class MainActivity : ComponentActivity() {
         setContent {
             var isDarkTheme by remember { mutableStateOf(true) }
             var selectedTab by remember { mutableIntStateOf(0) }
+            var showPicker by remember { mutableStateOf(false) }
             val games = remember {
-                mutableStateListOf(
-                    GameItem("Free Fire MAX", "com.dts.freefiremax"),
-                    GameItem("BGMI", "com.pubg.imobile")
-                )
+                mutableStateListOf<GameItem>().apply {
+                    addAll(GameStorage.loadGames(this@MainActivity))
+                }
             }
+            val installedApps = remember { GameStorage.getInstalledApps(this@MainActivity) }
 
             NexusTheme(darkTheme = isDarkTheme) {
                 Scaffold(
@@ -46,9 +49,18 @@ class MainActivity : ComponentActivity() {
                                 isDarkTheme = isDarkTheme,
                                 isActivated = false,
                                 onToggleTheme = { isDarkTheme = !isDarkTheme },
-                                onAddGameClick = { Toast.makeText(this@MainActivity, "Game Picker next step mein", Toast.LENGTH_SHORT).show() },
-                                onPlayGame = { Toast.makeText(this@MainActivity, "Launching ${it.name}...", Toast.LENGTH_SHORT).show() },
-                                onActivateClick = { Toast.makeText(this@MainActivity, "Wireless ADB Milestone 3 mein", Toast.LENGTH_SHORT).show() }
+                                onAddGameClick = { showPicker = true },
+                                onPlayGame = { game ->
+                                    val launch = packageManager.getLaunchIntentForPackage(game.packageName)
+                                    if (launch != null) {
+                                        startActivity(launch)
+                                    } else {
+                                        Toast.makeText(this@MainActivity, "Game not installed!", Toast.LENGTH_SHORT).show()
+                                    }
+                                },
+                                onActivateClick = {
+                                    Toast.makeText(this@MainActivity, "Wireless ADB Milestone 3 mein", Toast.LENGTH_SHORT).show()
+                                }
                             )
                             1 -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                 Text("Keyboard & Mouse Hardware Config", color = MaterialTheme.colorScheme.onBackground)
@@ -56,6 +68,20 @@ class MainActivity : ComponentActivity() {
                             2 -> SettingsScreen()
                         }
                     }
+                }
+
+                if (showPicker) {
+                    GamePickerDialog(
+                        installedApps = installedApps,
+                        onDismiss = { showPicker = false },
+                        onSelect = { selected ->
+                            if (games.none { it.packageName == selected.packageName }) {
+                                games.add(selected)
+                                GameStorage.saveGames(this@MainActivity, games)
+                            }
+                            showPicker = false
+                        }
+                    )
                 }
             }
         }
