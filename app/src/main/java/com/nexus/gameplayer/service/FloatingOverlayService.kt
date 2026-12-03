@@ -128,7 +128,7 @@ class FloatingOverlayService : Service() {
             "Game Timer" -> toggleBadge(isFps = false)
             "Touch Lock" -> showTouchLock()
             "RAM Boost" -> { Runtime.getRuntime().gc(); Toast.makeText(this, "RAM Boosted!", Toast.LENGTH_SHORT).show() }
-            "DND Mode" -> startActivity(Intent(Settings.ACTION_ZEN_MODE_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            "DND Mode" -> startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             "Exit Overlay" -> stopSelf()
             else -> Toast.makeText(this, "$action Enabled", Toast.LENGTH_SHORT).show()
         }
