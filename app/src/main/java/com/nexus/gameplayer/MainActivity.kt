@@ -71,7 +71,7 @@ class MainActivity : ComponentActivity() {
                                         Toast.makeText(this@MainActivity, "Overlay permission allow karo", Toast.LENGTH_LONG).show()
                                         startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
                                     } else if (!hasUsageAccess()) {
-                                        Toast.makeText(this@MainActivity, "Auto-hide ke liye Usage Access allow karo", Toast.LENGTH_LONG).show()
+                                        Toast.makeText(this@MainActivity, "Usage Access allow karo", Toast.LENGTH_LONG).show()
                                         startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
                                     } else {
                                         val svc = Intent(this@MainActivity, FloatingOverlayService::class.java).apply {
@@ -86,9 +86,7 @@ class MainActivity : ComponentActivity() {
                                 },
                                 onActivateClick = { showActivation = true }
                             )
-                            1 -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                Text("Keyboard & Mouse Hardware Config", color = MaterialTheme.colorScheme.onBackground)
-                            }
+                            1 -> DevicesAndActivationScreen(onOpenActivation = { showActivation = true })
                             2 -> SettingsScreen(isDarkTheme = isDarkTheme, onToggleTheme = { isDarkTheme = !isDarkTheme })
                         }
                     }
