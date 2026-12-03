@@ -1,12 +1,16 @@
 package com.nexus.gameplayer.service
 
 import android.app.*
+import android.app.usage.UsageEvents
+import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.view.*
 import android.widget.*
 import kotlin.math.abs
@@ -20,17 +24,50 @@ class FloatingOverlayService : Service() {
     private var fpsView: TextView? = null
     private var gameName = "Nexus Game"
     private var gamePkg = "default"
+    private val handler = Handler(Looper.getMainLooper())
+    private var startTime = 0L
+
+    private val watchRunnable = object : Runnable {
+        override fun run() {
+            if (System.currentTimeMillis() - startTime > 4500L) {
+                val top = getForegroundPackage()
+                if (top != null && top != gamePkg && top != packageName && !top.contains("systemui")) {
+                    stopSelf()
+                    return
+                }
+            }
+            handler.postDelayed(this, 1500L)
+        }
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         gameName = intent?.getStringExtra("GAME_NAME") ?: gameName
         gamePkg = intent?.getStringExtra("GAME_PKG") ?: gamePkg
+        startTime = System.currentTimeMillis()
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         startForegroundNotif()
         edgeTab?.let { runCatching { wm.removeView(it) } }
         showEdgeTab()
+        handler.removeCallbacks(watchRunnable)
+        handler.postDelayed(watchRunnable, 4500L)
         return START_STICKY
+    }
+
+    private fun getForegroundPackage(): String? {
+        return try {
+            val usm = getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
+            val now = System.currentTimeMillis()
+            val events = usm.queryEvents(now - 5000L, now)
+            val ev = UsageEvents.Event()
+            var lastPkg: String? = null
+            while (events.hasNextEvent()) {
+                events.getNextEvent(ev)
+                if (ev.eventType == UsageEvents.Event.ACTIVITY_RESUMED) lastPkg = ev.packageName
+            }
+            lastPkg
+        } catch (e: Exception) { null }
     }
 
     private fun startForegroundNotif() {
@@ -39,7 +76,7 @@ class FloatingOverlayService : Service() {
         nm.createNotificationChannel(NotificationChannel(chId, "Nexus Overlay", NotificationManager.IMPORTANCE_LOW))
         val notif = Notification.Builder(this, chId)
             .setContentTitle("Nexus Game Player")
-            .setContentText("Playing $gameName • Tap edge tab for tools")
+            .setContentText("Playing $gameName • Auto-closes on exit")
             .setSmallIcon(android.R.drawable.ic_media_play)
             .build()
         startForeground(1, notif)
@@ -56,8 +93,7 @@ class FloatingOverlayService : Service() {
             }
         }
         val params = WindowManager.LayoutParams(
-            if (isHoriz) 130 else 26,
-            if (isHoriz) 26 else 130,
+            if (isHoriz) 130 else 26, if (isHoriz) 26 else 130,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT
@@ -82,10 +118,7 @@ class FloatingOverlayService : Service() {
                     if (isHoriz) params.x = v else params.y = v
                     wm.updateViewLayout(tab, params); true
                 }
-                MotionEvent.ACTION_UP -> {
-                    if (abs(raw - touchStart) < 15) toggleSidebar()
-                    true
-                }
+                MotionEvent.ACTION_UP -> { if (abs(raw - touchStart) < 15) toggleSidebar(); true }
                 else -> false
             }
         }
@@ -94,21 +127,14 @@ class FloatingOverlayService : Service() {
     }
 
     private fun toggleSidebar() {
-        if (sidebarView != null) {
-            runCatching { wm.removeView(sidebarView) }
-            sidebarView = null
-            return
-        }
+        if (sidebarView != null) { runCatching { wm.removeView(sidebarView) }; sidebarView = null; return }
         val card = SidebarCardBuilder.build(this, gameName, ::handleToolAction) { toggleSidebar() }
         val params = WindowManager.LayoutParams(
             740, WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
             PixelFormat.TRANSLUCENT
-        ).apply {
-            gravity = Gravity.CENTER_VERTICAL or Gravity.START
-            x = 36
-        }
+        ).apply { gravity = Gravity.CENTER_VERTICAL or Gravity.START; x = 36 }
         sidebarView = card
         wm.addView(card, params)
     }
@@ -118,10 +144,7 @@ class FloatingOverlayService : Service() {
             "Edit Keymap" -> { toggleSidebar(); openKeymapEditor() }
             "Crosshair" -> { toggleCrosshair(); toggleSidebar() }
             "FPS Monitor" -> { toggleFps(); toggleSidebar() }
-            "RAM Boost" -> {
-                Runtime.getRuntime().gc()
-                Toast.makeText(this, "RAM Boosted!", Toast.LENGTH_SHORT).show()
-            }
+            "RAM Boost" -> { Runtime.getRuntime().gc(); Toast.makeText(this, "RAM Boosted!", Toast.LENGTH_SHORT).show() }
             "Exit Overlay" -> stopSelf()
             else -> Toast.makeText(this, "$action Toggled", Toast.LENGTH_SHORT).show()
         }
@@ -130,23 +153,19 @@ class FloatingOverlayService : Service() {
     private fun openKeymapEditor() {
         if (editorOverlay != null) return
         val editor = KeymapEditorBuilder.build(this, gamePkg) {
-            editorOverlay?.let { runCatching { wm.removeView(it) } }
-            editorOverlay = null
+            editorOverlay?.let { runCatching { wm.removeView(it) } }; editorOverlay = null
         }
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
-            PixelFormat.TRANSLUCENT
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL, PixelFormat.TRANSLUCENT
         )
         editorOverlay = editor
         wm.addView(editor, params)
     }
 
     private fun toggleCrosshair() {
-        if (crosshairView != null) {
-            runCatching { wm.removeView(crosshairView) }; crosshairView = null; return
-        }
+        if (crosshairView != null) { runCatching { wm.removeView(crosshairView) }; crosshairView = null; return }
         val tv = TextView(this).apply { text = "+"; textSize = 24f; setTextColor(Color.parseColor("#00D2FF")) }
         val p = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
@@ -159,14 +178,10 @@ class FloatingOverlayService : Service() {
     }
 
     private fun toggleFps() {
-        if (fpsView != null) {
-            runCatching { wm.removeView(fpsView) }; fpsView = null; return
-        }
+        if (fpsView != null) { runCatching { wm.removeView(fpsView) }; fpsView = null; return }
         val tv = TextView(this).apply {
-            text = " 60 FPS • NEXUS "
-            textSize = 11f
-            setTextColor(Color.parseColor("#00D2FF"))
-            setBackgroundColor(Color.parseColor("#99181E29"))
+            text = " 60 FPS • NEXUS "; textSize = 11f
+            setTextColor(Color.parseColor("#00D2FF")); setBackgroundColor(Color.parseColor("#99181E29"))
         }
         val p = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
@@ -180,6 +195,7 @@ class FloatingOverlayService : Service() {
 
     override fun onDestroy() {
         super.onDestroy()
+        handler.removeCallbacks(watchRunnable)
         listOf(edgeTab, sidebarView, editorOverlay, crosshairView, fpsView).forEach {
             it?.let { v -> runCatching { wm.removeView(v) } }
         }

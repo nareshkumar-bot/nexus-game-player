@@ -34,6 +34,7 @@ fun HomeScreen(
     isActivated: Boolean,
     onAddGameClick: () -> Unit,
     onPlayGame: (GameItem) -> Unit,
+    onDeleteGame: (GameItem) -> Unit,
     onActivateClick: () -> Unit
 ) {
     val context = LocalContext.current
@@ -72,44 +73,46 @@ fun HomeScreen(
                 border = BorderStroke(1.5.dp, colors.primary.copy(alpha = if (pageOffset < 0.5f) 0.9f else 0.3f)),
                 modifier = Modifier
                     .fillMaxSize()
-                    .graphicsLayer {
-                        scaleX = scale
-                        scaleY = scale
-                        this.alpha = alpha
-                    }
+                    .graphicsLayer { scaleX = scale; scaleY = scale; this.alpha = alpha }
             ) {
-                Column(
-                    modifier = Modifier.fillMaxSize().padding(16.dp),
-                    verticalArrangement = Arrangement.SpaceBetween,
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    val icon = game?.let { rememberAppIcon(context, it.packageName) }
-                    if (icon != null) {
-                        Image(
-                            bitmap = icon,
-                            contentDescription = game.name,
-                            modifier = Modifier.size(76.dp).clip(RoundedCornerShape(18.dp))
-                        )
-                    } else {
-                        Icon(Icons.Default.SportsEsports, null, tint = colors.primary, modifier = Modifier.size(68.dp))
+                Box(modifier = Modifier.fillMaxSize()) {
+                    if (game != null) {
+                        IconButton(
+                            onClick = { onDeleteGame(game) },
+                            modifier = Modifier.align(Alignment.TopEnd).padding(4.dp)
+                        ) {
+                            Icon(Icons.Default.Delete, contentDescription = "Remove Game", tint = Color(0xFFEF4444), modifier = Modifier.size(20.dp))
+                        }
                     }
-                    Text(
-                        text = game?.name ?: "No Games Added",
-                        color = colors.onSurface,
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Button(
-                        onClick = { if (game != null) onPlayGame(game) else onAddGameClick() },
-                        shape = RoundedCornerShape(50),
-                        colors = ButtonDefaults.buttonColors(containerColor = colors.primary),
-                        modifier = Modifier.fillMaxWidth(0.75f)
+                    Column(
+                        modifier = Modifier.fillMaxSize().padding(16.dp),
+                        verticalArrangement = Arrangement.SpaceBetween,
+                        horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Icon(Icons.Default.PlayArrow, null)
-                        Spacer(Modifier.width(4.dp))
-                        Text(if (game != null) "PLAY" else "ADD NOW", fontWeight = FontWeight.Bold)
+                        val icon = game?.let { rememberAppIcon(context, it.packageName) }
+                        if (icon != null) {
+                            Image(bitmap = icon, contentDescription = game.name, modifier = Modifier.size(76.dp).clip(RoundedCornerShape(18.dp)))
+                        } else {
+                            Icon(Icons.Default.SportsEsports, null, tint = colors.primary, modifier = Modifier.size(68.dp))
+                        }
+                        Text(
+                            text = game?.name ?: "No Games Added",
+                            color = colors.onSurface,
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Button(
+                            onClick = { if (game != null) onPlayGame(game) else onAddGameClick() },
+                            shape = RoundedCornerShape(50),
+                            colors = ButtonDefaults.buttonColors(containerColor = colors.primary),
+                            modifier = Modifier.fillMaxWidth(0.75f)
+                        ) {
+                            Icon(Icons.Default.PlayArrow, null)
+                            Spacer(Modifier.width(4.dp))
+                            Text(if (game != null) "PLAY" else "ADD NOW", fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
             }
@@ -130,11 +133,7 @@ fun HomeScreen(
 
         Spacer(Modifier.height(16.dp))
 
-        Card(
-            shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.cardColors(containerColor = colors.surface),
-            modifier = Modifier.fillMaxWidth()
-        ) {
+        Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = colors.surface), modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(16.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -150,11 +149,7 @@ fun HomeScreen(
                     )
                     Text("Inbuilt Wireless Debugging", color = colors.onSurfaceVariant, fontSize = 11.sp)
                 }
-                Button(
-                    onClick = onActivateClick,
-                    shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = colors.primary)
-                ) {
+                Button(onClick = onActivateClick, shape = RoundedCornerShape(10.dp), colors = ButtonDefaults.buttonColors(containerColor = colors.primary)) {
                     Text(if (isActivated) "READY" else "ACTIVATE", fontWeight = FontWeight.Bold)
                 }
             }
@@ -172,11 +167,7 @@ fun HomeScreen(
 @Composable
 private fun DeviceMiniCard(title: String, status: String, icon: ImageVector, modifier: Modifier) {
     val colors = MaterialTheme.colorScheme
-    Card(
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = colors.surface),
-        modifier = modifier
-    ) {
+    Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = colors.surface), modifier = modifier) {
         Column(modifier = Modifier.padding(14.dp)) {
             Icon(icon, null, tint = colors.primary, modifier = Modifier.size(28.dp))
             Spacer(Modifier.height(8.dp))

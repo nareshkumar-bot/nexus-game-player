@@ -1,8 +1,11 @@
 package com.nexus.gameplayer
 
+import android.app.AppOpsManager
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.os.Process
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -20,6 +23,12 @@ import com.nexus.gameplayer.theme.NexusTheme
 import com.nexus.gameplayer.ui.*
 
 class MainActivity : ComponentActivity() {
+    private fun hasUsageAccess(): Boolean {
+        val appOps = getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
+        val mode = appOps.unsafeCheckOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), packageName)
+        return mode == AppOpsManager.MODE_ALLOWED
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
@@ -45,10 +54,18 @@ class MainActivity : ComponentActivity() {
                                 games = games,
                                 isActivated = false,
                                 onAddGameClick = { showPicker = true },
+                                onDeleteGame = { game ->
+                                    games.remove(game)
+                                    GameStorage.saveGames(this@MainActivity, games)
+                                    Toast.makeText(this@MainActivity, "${game.name} removed", Toast.LENGTH_SHORT).show()
+                                },
                                 onPlayGame = { game ->
                                     if (!Settings.canDrawOverlays(this@MainActivity)) {
                                         Toast.makeText(this@MainActivity, "Overlay permission allow karo", Toast.LENGTH_LONG).show()
                                         startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+                                    } else if (!hasUsageAccess()) {
+                                        Toast.makeText(this@MainActivity, "Auto-hide ke liye Usage Access allow karo", Toast.LENGTH_LONG).show()
+                                        startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
                                     } else {
                                         val svc = Intent(this@MainActivity, FloatingOverlayService::class.java).apply {
                                             putExtra("GAME_NAME", game.name)
