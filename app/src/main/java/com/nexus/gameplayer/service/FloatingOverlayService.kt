@@ -19,11 +19,14 @@ class FloatingOverlayService : Service() {
     private lateinit var wm: WindowManager
     private var edgeTab: View? = null
     private var sidebarView: View? = null
+    private var pickerView: View? = null
     private var editorOverlay: FrameLayout? = null
-    private var crosshairView: View? = null
+    private var crosshairView: CrosshairView? = null
     private var fpsView: TextView? = null
     private var gameName = "Nexus Game"
     private var gamePkg = "default"
+    private var chStyle = 0
+    private var chColor = Color.parseColor("#00D2FF")
     private val handler = Handler(Looper.getMainLooper())
     private var startTime = 0L
 
@@ -32,8 +35,7 @@ class FloatingOverlayService : Service() {
             if (System.currentTimeMillis() - startTime > 4500L) {
                 val top = getForegroundPackage()
                 if (top != null && top != gamePkg && top != packageName && !top.contains("systemui")) {
-                    stopSelf()
-                    return
+                    stopSelf(); return
                 }
             }
             handler.postDelayed(this, 1500L)
@@ -55,20 +57,18 @@ class FloatingOverlayService : Service() {
         return START_STICKY
     }
 
-    private fun getForegroundPackage(): String? {
-        return try {
-            val usm = getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
-            val now = System.currentTimeMillis()
-            val events = usm.queryEvents(now - 5000L, now)
-            val ev = UsageEvents.Event()
-            var lastPkg: String? = null
-            while (events.hasNextEvent()) {
-                events.getNextEvent(ev)
-                if (ev.eventType == UsageEvents.Event.ACTIVITY_RESUMED) lastPkg = ev.packageName
-            }
-            lastPkg
-        } catch (e: Exception) { null }
-    }
+    private fun getForegroundPackage(): String? = try {
+        val usm = getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
+        val now = System.currentTimeMillis()
+        val events = usm.queryEvents(now - 5000L, now)
+        val ev = UsageEvents.Event()
+        var lastPkg: String? = null
+        while (events.hasNextEvent()) {
+            events.getNextEvent(ev)
+            if (ev.eventType == UsageEvents.Event.ACTIVITY_RESUMED) lastPkg = ev.packageName
+        }
+        lastPkg
+    } catch (e: Exception) { null }
 
     private fun startForegroundNotif() {
         val chId = "nexus_overlay"
@@ -95,8 +95,7 @@ class FloatingOverlayService : Service() {
         val params = WindowManager.LayoutParams(
             if (isHoriz) 130 else 26, if (isHoriz) 26 else 130,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
-            PixelFormat.TRANSLUCENT
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT
         ).apply {
             gravity = when (edge) {
                 "RIGHT" -> Gravity.TOP or Gravity.END
@@ -104,10 +103,8 @@ class FloatingOverlayService : Service() {
                 "BOTTOM" -> Gravity.BOTTOM or Gravity.START
                 else -> Gravity.TOP or Gravity.START
             }
-            x = if (isHoriz) 320 else 0
-            y = if (isHoriz) 0 else 350
+            x = if (isHoriz) 320 else 0; y = if (isHoriz) 0 else 350
         }
-
         var initPos = 0; var touchStart = 0f
         tab.setOnTouchListener { _, e ->
             val raw = if (isHoriz) e.rawX else e.rawY
@@ -122,8 +119,7 @@ class FloatingOverlayService : Service() {
                 else -> false
             }
         }
-        edgeTab = tab
-        wm.addView(tab, params)
+        edgeTab = tab; wm.addView(tab, params)
     }
 
     private fun toggleSidebar() {
@@ -132,17 +128,15 @@ class FloatingOverlayService : Service() {
         val params = WindowManager.LayoutParams(
             740, WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
-            PixelFormat.TRANSLUCENT
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL, PixelFormat.TRANSLUCENT
         ).apply { gravity = Gravity.CENTER_VERTICAL or Gravity.START; x = 36 }
-        sidebarView = card
-        wm.addView(card, params)
+        sidebarView = card; wm.addView(card, params)
     }
 
     private fun handleToolAction(action: String) {
         when (action) {
             "Edit Keymap" -> { toggleSidebar(); openKeymapEditor() }
-            "Crosshair" -> { toggleCrosshair(); toggleSidebar() }
+            "Crosshair" -> { toggleSidebar(); openCrosshairPicker() }
             "FPS Monitor" -> { toggleFps(); toggleSidebar() }
             "RAM Boost" -> { Runtime.getRuntime().gc(); Toast.makeText(this, "RAM Boosted!", Toast.LENGTH_SHORT).show() }
             "Exit Overlay" -> stopSelf()
@@ -150,31 +144,79 @@ class FloatingOverlayService : Service() {
         }
     }
 
+    private fun openCrosshairPicker() {
+        pickerView?.let { runCatching { wm.removeView(it) } }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(28, 24, 28, 24)
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#F0181E29")); setStroke(3, Color.parseColor("#00D2FF")); cornerRadius = 36f
+            }
+        }
+        box.addView(TextView(this).apply { text = "SELECT CROSSHAIR"; setTextColor(Color.WHITE); textSize = 14f })
+        val styles = listOf("Plus", "Dot+", "Circle", "X-Ring", "Sniper", "T-FPS", "Aim", "Dot")
+        styles.chunked(4).forEach { rowList ->
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 12, 0, 0) }
+            rowList.forEach { name ->
+                val idx = styles.indexOf(name)
+                row.addView(Button(this).apply {
+                    text = name; textSize = 10f
+                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                    setOnClickListener { chStyle = idx; showCrosshair() }
+                })
+            }
+            box.addView(row)
+        }
+        val colorRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 14, 0, 10) }
+        listOf("#00D2FF", "#FF2E54", "#22C55E", "#FACC15", "#FFFFFF").forEach { hex ->
+            val c = Color.parseColor(hex)
+            colorRow.addView(View(this).apply {
+                background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(c) }
+                layoutParams = LinearLayout.LayoutParams(64, 64).apply { rightMargin = 16 }
+                setOnClickListener { chColor = c; showCrosshair() }
+            })
+        }
+        box.addView(colorRow)
+        val btnRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        btnRow.addView(Button(this).apply {
+            text = "OFF"; setOnClickListener {
+                crosshairView?.let { runCatching { wm.removeView(it) } }; crosshairView = null
+                pickerView?.let { runCatching { wm.removeView(it) } }; pickerView = null
+            }
+        })
+        btnRow.addView(Button(this).apply {
+            text = "DONE"; setOnClickListener { pickerView?.let { runCatching { wm.removeView(it) } }; pickerView = null }
+        })
+        box.addView(btnRow)
+        val p = WindowManager.LayoutParams(
+            700, WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL, PixelFormat.TRANSLUCENT
+        ).apply { gravity = Gravity.CENTER }
+        pickerView = box; wm.addView(box, p)
+    }
+
+    private fun showCrosshair() {
+        crosshairView?.let { it.styleIndex = chStyle; it.crosshairColor = chColor; it.invalidate(); return }
+        val cv = CrosshairView(this, chStyle, chColor)
+        val p = WindowManager.LayoutParams(
+            110, 110, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+            PixelFormat.TRANSLUCENT
+        ).apply { gravity = Gravity.CENTER }
+        crosshairView = cv; wm.addView(cv, p)
+    }
+
     private fun openKeymapEditor() {
         if (editorOverlay != null) return
         val editor = KeymapEditorBuilder.build(this, gamePkg) {
             editorOverlay?.let { runCatching { wm.removeView(it) } }; editorOverlay = null
         }
-        val params = WindowManager.LayoutParams(
+        val p = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL, PixelFormat.TRANSLUCENT
         )
-        editorOverlay = editor
-        wm.addView(editor, params)
-    }
-
-    private fun toggleCrosshair() {
-        if (crosshairView != null) { runCatching { wm.removeView(crosshairView) }; crosshairView = null; return }
-        val tv = TextView(this).apply { text = "+"; textSize = 24f; setTextColor(Color.parseColor("#00D2FF")) }
-        val p = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
-            PixelFormat.TRANSLUCENT
-        ).apply { gravity = Gravity.CENTER }
-        crosshairView = tv
-        wm.addView(tv, p)
+        editorOverlay = editor; wm.addView(editor, p)
     }
 
     private fun toggleFps() {
@@ -189,14 +231,13 @@ class FloatingOverlayService : Service() {
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
             PixelFormat.TRANSLUCENT
         ).apply { gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; y = 16 }
-        fpsView = tv
-        wm.addView(tv, p)
+        fpsView = tv; wm.addView(tv, p)
     }
 
     override fun onDestroy() {
         super.onDestroy()
         handler.removeCallbacks(watchRunnable)
-        listOf(edgeTab, sidebarView, editorOverlay, crosshairView, fpsView).forEach {
+        listOf(edgeTab, sidebarView, pickerView, editorOverlay, crosshairView, fpsView).forEach {
             it?.let { v -> runCatching { wm.removeView(v) } }
         }
     }
