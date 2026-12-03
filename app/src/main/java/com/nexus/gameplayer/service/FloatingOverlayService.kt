@@ -32,13 +32,13 @@ class FloatingOverlayService : Service() {
 
     private val watchRunnable = object : Runnable {
         override fun run() {
-            if (System.currentTimeMillis() - startTime > 4500L) {
+            if (System.currentTimeMillis() - startTime > 5000L) {
                 val top = getForegroundPackage()
-                if (top != null && top != gamePkg && top != packageName && !top.contains("systemui")) {
+                if (top != null && top != gamePkg && top != packageName && !top.contains("systemui") && !top.contains("permissioncontroller")) {
                     stopSelf(); return
                 }
             }
-            handler.postDelayed(this, 1500L)
+            handler.postDelayed(this, 1200L)
         }
     }
 
@@ -53,14 +53,14 @@ class FloatingOverlayService : Service() {
         edgeTab?.let { runCatching { wm.removeView(it) } }
         showEdgeTab()
         handler.removeCallbacks(watchRunnable)
-        handler.postDelayed(watchRunnable, 4500L)
+        handler.postDelayed(watchRunnable, 5000L)
         return START_STICKY
     }
 
     private fun getForegroundPackage(): String? = try {
         val usm = getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
         val now = System.currentTimeMillis()
-        val events = usm.queryEvents(now - 5000L, now)
+        val events = usm.queryEvents(now - 60_000L, now)
         val ev = UsageEvents.Event()
         var lastPkg: String? = null
         while (events.hasNextEvent()) {
@@ -76,7 +76,7 @@ class FloatingOverlayService : Service() {
         nm.createNotificationChannel(NotificationChannel(chId, "Nexus Overlay", NotificationManager.IMPORTANCE_LOW))
         val notif = Notification.Builder(this, chId)
             .setContentTitle("Nexus Game Player")
-            .setContentText("Playing $gameName • Auto-closes on exit")
+            .setContentText("Playing $gameName")
             .setSmallIcon(android.R.drawable.ic_media_play)
             .build()
         startForeground(1, notif)
@@ -149,43 +149,45 @@ class FloatingOverlayService : Service() {
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding(28, 24, 28, 24)
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#F0181E29")); setStroke(3, Color.parseColor("#00D2FF")); cornerRadius = 36f
+                setColor(Color.parseColor("#F2181E29")); setStroke(3, Color.parseColor("#00D2FF")); cornerRadius = 36f
             }
         }
-        box.addView(TextView(this).apply { text = "SELECT CROSSHAIR"; setTextColor(Color.WHITE); textSize = 14f })
-        val styles = listOf("Plus", "Dot+", "Circle", "X-Ring", "Sniper", "T-FPS", "Aim", "Dot")
-        styles.chunked(4).forEach { rowList ->
-            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 12, 0, 0) }
-            rowList.forEach { name ->
-                val idx = styles.indexOf(name)
-                row.addView(Button(this).apply {
-                    text = name; textSize = 10f
-                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        box.addView(TextView(this).apply { text = "SELECT CROSSHAIR"; setTextColor(Color.WHITE); textSize = 15f })
+        listOf(0..3, 4..7).forEach { range ->
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 14, 0, 0) }
+            range.forEach { idx ->
+                val tile = FrameLayout(this).apply {
+                    background = GradientDrawable().apply { setColor(Color.parseColor("#303A49")); cornerRadius = 20f }
+                    layoutParams = LinearLayout.LayoutParams(0, 120, 1f).apply { setMargins(8, 0, 8, 0) }
+                    addView(CrosshairView(this@FloatingOverlayService, idx, chColor), FrameLayout.LayoutParams(90, 90, Gravity.CENTER))
                     setOnClickListener { chStyle = idx; showCrosshair() }
-                })
+                }
+                row.addView(tile)
             }
             box.addView(row)
         }
-        val colorRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 14, 0, 10) }
+        val colorRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 18, 0, 14); gravity = Gravity.CENTER }
         listOf("#00D2FF", "#FF2E54", "#22C55E", "#FACC15", "#FFFFFF").forEach { hex ->
             val c = Color.parseColor(hex)
             colorRow.addView(View(this).apply {
                 background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(c) }
-                layoutParams = LinearLayout.LayoutParams(64, 64).apply { rightMargin = 16 }
+                layoutParams = LinearLayout.LayoutParams(62, 62).apply { setMargins(12, 0, 12, 0) }
                 setOnClickListener { chColor = c; showCrosshair() }
             })
         }
         box.addView(colorRow)
         val btnRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        btnRow.addView(Button(this).apply {
-            text = "OFF"; setOnClickListener {
-                crosshairView?.let { runCatching { wm.removeView(it) } }; crosshairView = null
-                pickerView?.let { runCatching { wm.removeView(it) } }; pickerView = null
-            }
+        fun pill(txt: String, col: String, click: () -> Unit) = TextView(this).apply {
+            text = txt; gravity = Gravity.CENTER; setTextColor(Color.WHITE); textSize = 13f; setPadding(0, 18, 0, 18)
+            background = GradientDrawable().apply { setColor(Color.parseColor(col)); cornerRadius = 24f }
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(8, 0, 8, 0) }
+            setOnClickListener { click() }
+        }
+        btnRow.addView(pill("OFF", "#EF4444") {
+            crosshairView?.let { runCatching { wm.removeView(it) } }; crosshairView = null
+            pickerView?.let { runCatching { wm.removeView(it) } }; pickerView = null
         })
-        btnRow.addView(Button(this).apply {
-            text = "DONE"; setOnClickListener { pickerView?.let { runCatching { wm.removeView(it) } }; pickerView = null }
-        })
+        btnRow.addView(pill("DONE", "#3485FF") { pickerView?.let { runCatching { wm.removeView(it) } }; pickerView = null })
         box.addView(btnRow)
         val p = WindowManager.LayoutParams(
             700, WindowManager.LayoutParams.WRAP_CONTENT,

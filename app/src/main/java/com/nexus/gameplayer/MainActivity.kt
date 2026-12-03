@@ -1,9 +1,11 @@
 package com.nexus.gameplayer
 
+import android.Manifest
 import android.app.AppOpsManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Process
 import android.provider.Settings
@@ -17,6 +19,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.nexus.gameplayer.adb.AdbState
 import com.nexus.gameplayer.data.GameStorage
 import com.nexus.gameplayer.service.FloatingOverlayService
 import com.nexus.gameplayer.theme.NexusTheme
@@ -31,10 +34,14 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= 33) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 100)
+        }
         setContent {
             var isDarkTheme by remember { mutableStateOf(true) }
             var selectedTab by remember { mutableIntStateOf(0) }
             var showPicker by remember { mutableStateOf(false) }
+            var showActivation by remember { mutableStateOf(false) }
             val games = remember { mutableStateListOf<GameItem>().apply { addAll(GameStorage.loadGames(this@MainActivity)) } }
             val installedApps = remember { GameStorage.getInstalledApps(this@MainActivity) }
 
@@ -52,7 +59,7 @@ class MainActivity : ComponentActivity() {
                         when (selectedTab) {
                             0 -> HomeScreen(
                                 games = games,
-                                isActivated = false,
+                                isActivated = AdbState.isActivated,
                                 onAddGameClick = { showPicker = true },
                                 onDeleteGame = { game ->
                                     games.remove(game)
@@ -77,7 +84,7 @@ class MainActivity : ComponentActivity() {
                                         else Toast.makeText(this@MainActivity, "Game not installed!", Toast.LENGTH_SHORT).show()
                                     }
                                 },
-                                onActivateClick = { Toast.makeText(this@MainActivity, "Wireless ADB next update mein!", Toast.LENGTH_SHORT).show() }
+                                onActivateClick = { showActivation = true }
                             )
                             1 -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                 Text("Keyboard & Mouse Hardware Config", color = MaterialTheme.colorScheme.onBackground)
@@ -99,6 +106,10 @@ class MainActivity : ComponentActivity() {
                             showPicker = false
                         }
                     )
+                }
+
+                if (showActivation) {
+                    WirelessActivationDialog(onDismiss = { showActivation = false })
                 }
             }
         }
