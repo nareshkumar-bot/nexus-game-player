@@ -23,13 +23,16 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.nexus.gameplayer.service.OverlayPrefs
 
 @Composable
 fun SettingsScreen(isDarkTheme: Boolean, onToggleTheme: () -> Unit) {
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
     var activationMode by remember { mutableStateOf("Wireless (Inbuilt)") }
+    var edgePos by remember { mutableStateOf(OverlayPrefs.getEdge(context)) }
     var showModeDialog by remember { mutableStateOf(false) }
+    var showEdgeDialog by remember { mutableStateOf(false) }
     var touchCompat by remember { mutableStateOf(false) }
 
     val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
@@ -59,11 +62,12 @@ fun SettingsScreen(isDarkTheme: Boolean, onToggleTheme: () -> Unit) {
                     Switch(checked = isDarkTheme, onCheckedChange = { onToggleTheme() })
                 }
                 HorizontalDivider(color = colors.background)
+                SettingRow("Floating Icon Position", edgePos) { showEdgeDialog = true }
+                HorizontalDivider(color = colors.background)
                 SettingRow("Activation Mode", activationMode) { showModeDialog = true }
                 HorizontalDivider(color = colors.background)
                 SettingRow("Permissions Management", "Overlay") {
-                    val intent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}"))
-                    context.startActivity(intent)
+                    context.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}")))
                 }
                 HorizontalDivider(color = colors.background)
                 Row(
@@ -80,7 +84,7 @@ fun SettingsScreen(isDarkTheme: Boolean, onToggleTheme: () -> Unit) {
                 }
                 HorizontalDivider(color = colors.background)
                 SettingRow("Reset All Settings", "") {
-                    touchCompat = false
+                    touchCompat = false; edgePos = "LEFT"; OverlayPrefs.setEdge(context, "LEFT")
                     activationMode = "Wireless (Inbuilt)"
                     Toast.makeText(context, "Settings Reset Done", Toast.LENGTH_SHORT).show()
                 }
@@ -100,14 +104,31 @@ fun SettingsScreen(isDarkTheme: Boolean, onToggleTheme: () -> Unit) {
         }
     }
 
+    if (showEdgeDialog) {
+        AlertDialog(
+            onDismissRequest = { showEdgeDialog = false },
+            title = { Text("Floating Icon Position") },
+            text = {
+                Column {
+                    listOf("LEFT", "RIGHT", "TOP", "BOTTOM").forEach { pos ->
+                        TextButton(
+                            onClick = { edgePos = pos; OverlayPrefs.setEdge(context, pos); showEdgeDialog = false },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text(pos) }
+                    }
+                }
+            },
+            confirmButton = {}
+        )
+    }
+
     if (showModeDialog) {
-        val modes = listOf("Wireless (Inbuilt)", "Wired / PC Activation", "Root Activation")
         AlertDialog(
             onDismissRequest = { showModeDialog = false },
             title = { Text("Select Activation Mode") },
             text = {
                 Column {
-                    modes.forEach { mode ->
+                    listOf("Wireless (Inbuilt)", "Wired / PC Activation", "Root Activation").forEach { mode ->
                         TextButton(onClick = { activationMode = mode; showModeDialog = false }, modifier = Modifier.fillMaxWidth()) {
                             Text(mode)
                         }

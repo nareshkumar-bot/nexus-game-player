@@ -50,13 +50,17 @@ class MainActivity : ComponentActivity() {
                                         Toast.makeText(this@MainActivity, "Overlay permission allow karo", Toast.LENGTH_LONG).show()
                                         startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
                                     } else {
-                                        startForegroundService(Intent(this@MainActivity, FloatingOverlayService::class.java))
+                                        val svc = Intent(this@MainActivity, FloatingOverlayService::class.java).apply {
+                                            putExtra("GAME_NAME", game.name)
+                                            putExtra("GAME_PKG", game.packageName)
+                                        }
+                                        startForegroundService(svc)
                                         val launch = packageManager.getLaunchIntentForPackage(game.packageName)
                                         if (launch != null) startActivity(launch)
                                         else Toast.makeText(this@MainActivity, "Game not installed!", Toast.LENGTH_SHORT).show()
                                     }
                                 },
-                                onActivateClick = { Toast.makeText(this@MainActivity, "Wireless ADB Milestone 3 mein", Toast.LENGTH_SHORT).show() }
+                                onActivateClick = { Toast.makeText(this@MainActivity, "Wireless ADB next update mein!", Toast.LENGTH_SHORT).show() }
                             )
                             1 -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                 Text("Keyboard & Mouse Hardware Config", color = MaterialTheme.colorScheme.onBackground)

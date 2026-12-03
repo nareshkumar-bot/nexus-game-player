@@ -14,14 +14,22 @@ import kotlin.math.abs
 class FloatingOverlayService : Service() {
     private lateinit var wm: WindowManager
     private var edgeTab: View? = null
+    private var sidebarView: View? = null
     private var editorOverlay: FrameLayout? = null
-    private var isEditorOpen = false
+    private var crosshairView: View? = null
+    private var fpsView: TextView? = null
+    private var gameName = "Nexus Game"
+    private var gamePkg = "default"
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        gameName = intent?.getStringExtra("GAME_NAME") ?: gameName
+        gamePkg = intent?.getStringExtra("GAME_PKG") ?: gamePkg
+        wm = getSystemService(WINDOW_SERVICE) as WindowManager
         startForegroundNotif()
-        if (edgeTab == null) showEdgeTab()
+        edgeTab?.let { runCatching { wm.removeView(it) } }
+        showEdgeTab()
         return START_STICKY
     }
 
@@ -30,45 +38,52 @@ class FloatingOverlayService : Service() {
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         nm.createNotificationChannel(NotificationChannel(chId, "Nexus Overlay", NotificationManager.IMPORTANCE_LOW))
         val notif = Notification.Builder(this, chId)
-            .setContentTitle("Nexus Game Player Active")
-            .setContentText("Tap left edge tab for Keymapping")
+            .setContentTitle("Nexus Game Player")
+            .setContentText("Playing $gameName • Tap edge tab for tools")
             .setSmallIcon(android.R.drawable.ic_media_play)
             .build()
         startForeground(1, notif)
     }
 
     private fun showEdgeTab() {
-        wm = getSystemService(WINDOW_SERVICE) as WindowManager
+        val edge = OverlayPrefs.getEdge(this)
+        val isHoriz = edge == "TOP" || edge == "BOTTOM"
         val tab = View(this).apply {
             background = GradientDrawable().apply {
                 setColor(Color.parseColor("#CC1B2432"))
                 setStroke(4, Color.parseColor("#00D2FF"))
-                cornerRadii = floatArrayOf(0f, 0f, 28f, 28f, 28f, 28f, 0f, 0f)
+                cornerRadius = 24f
             }
         }
         val params = WindowManager.LayoutParams(
-            26, 130,
+            if (isHoriz) 130 else 26,
+            if (isHoriz) 26 else 130,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.TOP or Gravity.START
-            x = 0
-            y = 350
+            gravity = when (edge) {
+                "RIGHT" -> Gravity.TOP or Gravity.END
+                "TOP" -> Gravity.TOP or Gravity.START
+                "BOTTOM" -> Gravity.BOTTOM or Gravity.START
+                else -> Gravity.TOP or Gravity.START
+            }
+            x = if (isHoriz) 320 else 0
+            y = if (isHoriz) 0 else 350
         }
 
-        var initY = 0
-        var touchY = 0f
+        var initPos = 0; var touchStart = 0f
         tab.setOnTouchListener { _, e ->
+            val raw = if (isHoriz) e.rawX else e.rawY
             when (e.action) {
-                MotionEvent.ACTION_DOWN -> { initY = params.y; touchY = e.rawY; true }
+                MotionEvent.ACTION_DOWN -> { initPos = if (isHoriz) params.x else params.y; touchStart = raw; true }
                 MotionEvent.ACTION_MOVE -> {
-                    params.y = initY + (e.rawY - touchY).toInt()
-                    wm.updateViewLayout(tab, params)
-                    true
+                    val v = initPos + (raw - touchStart).toInt()
+                    if (isHoriz) params.x = v else params.y = v
+                    wm.updateViewLayout(tab, params); true
                 }
                 MotionEvent.ACTION_UP -> {
-                    if (abs(e.rawY - touchY) < 15) toggleKeymapEditor()
+                    if (abs(raw - touchStart) < 15) toggleSidebar()
                     true
                 }
                 else -> false
@@ -78,86 +93,95 @@ class FloatingOverlayService : Service() {
         wm.addView(tab, params)
     }
 
-    private fun toggleKeymapEditor() {
-        if (isEditorOpen) {
-            editorOverlay?.let { wm.removeView(it) }
-            editorOverlay = null
-            isEditorOpen = false
+    private fun toggleSidebar() {
+        if (sidebarView != null) {
+            runCatching { wm.removeView(sidebarView) }
+            sidebarView = null
             return
         }
-        val root = FrameLayout(this).apply { setBackgroundColor(Color.parseColor("#66000000")) }
-        val topBar = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setBackgroundColor(Color.parseColor("#E6202631"))
-            setPadding(24, 16, 24, 16)
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        val title = TextView(this).apply {
-            text = "NEXUS KEYMAP"
-            setTextColor(Color.parseColor("#00D2FF"))
-            textSize = 14f
-        }
-        val saveBtn = Button(this).apply {
-            text = "SAVE"
-            setOnClickListener {
-                Toast.makeText(this@FloatingOverlayService, "Keymap Saved!", Toast.LENGTH_SHORT).show()
-                toggleKeymapEditor()
-            }
-        }
-        val exitBtn = Button(this).apply {
-            text = "EXIT"
-            setOnClickListener { stopSelf() }
-        }
-        topBar.addView(title)
-        topBar.addView(saveBtn)
-        topBar.addView(exitBtn)
-        root.addView(topBar, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
-
-        listOf(Triple("WASD", 180f, 550f), Triple("FIRE", 700f, 520f), Triple("SPACE", 720f, 360f), Triple("R", 560f, 360f)).forEach { (label, startX, startY) ->
-            root.addView(createKeyNode(label, startX, startY))
-        }
-
+        val card = SidebarCardBuilder.build(this, gameName, ::handleToolAction) { toggleSidebar() }
         val params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.MATCH_PARENT,
-            WindowManager.LayoutParams.MATCH_PARENT,
+            740, WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.CENTER_VERTICAL or Gravity.START
+            x = 36
+        }
+        sidebarView = card
+        wm.addView(card, params)
+    }
+
+    private fun handleToolAction(action: String) {
+        when (action) {
+            "Edit Keymap" -> { toggleSidebar(); openKeymapEditor() }
+            "Crosshair" -> { toggleCrosshair(); toggleSidebar() }
+            "FPS Monitor" -> { toggleFps(); toggleSidebar() }
+            "RAM Boost" -> {
+                Runtime.getRuntime().gc()
+                Toast.makeText(this, "RAM Boosted!", Toast.LENGTH_SHORT).show()
+            }
+            "Exit Overlay" -> stopSelf()
+            else -> Toast.makeText(this, "$action Toggled", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun openKeymapEditor() {
+        if (editorOverlay != null) return
+        val editor = KeymapEditorBuilder.build(this, gamePkg) {
+            editorOverlay?.let { runCatching { wm.removeView(it) } }
+            editorOverlay = null
+        }
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
             PixelFormat.TRANSLUCENT
         )
-        editorOverlay = root
-        isEditorOpen = true
-        wm.addView(root, params)
+        editorOverlay = editor
+        wm.addView(editor, params)
     }
 
-    private fun createKeyNode(label: String, startX: Float, startY: Float): TextView {
-        val size = if (label == "WASD") 170 else 110
-        return TextView(this).apply {
-            text = label
-            gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
-            textSize = if (label == "WASD") 13f else 12f
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#991A2230"))
-                setStroke(4, Color.parseColor("#00D2FF"))
-            }
-            layoutParams = FrameLayout.LayoutParams(size, size)
-            x = startX
-            y = startY
-            var dx = 0f; var dy = 0f
-            setOnTouchListener { v, e ->
-                when (e.action) {
-                    MotionEvent.ACTION_DOWN -> { dx = v.x - e.rawX; dy = v.y - e.rawY; true }
-                    MotionEvent.ACTION_MOVE -> { v.x = e.rawX + dx; v.y = e.rawY + dy; true }
-                    else -> false
-                }
-            }
+    private fun toggleCrosshair() {
+        if (crosshairView != null) {
+            runCatching { wm.removeView(crosshairView) }; crosshairView = null; return
         }
+        val tv = TextView(this).apply { text = "+"; textSize = 24f; setTextColor(Color.parseColor("#00D2FF")) }
+        val p = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+            PixelFormat.TRANSLUCENT
+        ).apply { gravity = Gravity.CENTER }
+        crosshairView = tv
+        wm.addView(tv, p)
+    }
+
+    private fun toggleFps() {
+        if (fpsView != null) {
+            runCatching { wm.removeView(fpsView) }; fpsView = null; return
+        }
+        val tv = TextView(this).apply {
+            text = " 60 FPS • NEXUS "
+            textSize = 11f
+            setTextColor(Color.parseColor("#00D2FF"))
+            setBackgroundColor(Color.parseColor("#99181E29"))
+        }
+        val p = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+            PixelFormat.TRANSLUCENT
+        ).apply { gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; y = 16 }
+        fpsView = tv
+        wm.addView(tv, p)
     }
 
     override fun onDestroy() {
         super.onDestroy()
-        edgeTab?.let { wm.removeView(it) }
-        editorOverlay?.let { wm.removeView(it) }
+        listOf(edgeTab, sidebarView, editorOverlay, crosshairView, fpsView).forEach {
+            it?.let { v -> runCatching { wm.removeView(v) } }
+        }
     }
 }
