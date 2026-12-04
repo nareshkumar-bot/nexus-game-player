@@ -16,14 +16,14 @@ class AdbPairingReceiver : BroadcastReceiver() {
             ?.toString()?.trim() ?: ""
 
         if (code.length != 6 || !code.all { it.isDigit() }) {
-            Toast.makeText(context, "6-digit valid code daalo", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "Please enter a valid 6-digit pairing code", Toast.LENGTH_SHORT).show()
             AdbWirelessManager.showPairingNotification(context)
             return
         }
 
         val port = AdbState.pairingPort
         if (port <= 0) {
-            Toast.makeText(context, "Pairing port detect nahi hua! Wireless Debugging dubara ON karo.", Toast.LENGTH_LONG).show()
+            Toast.makeText(context, "Pairing port not detected. Toggle Wireless Debugging and retry.", Toast.LENGTH_LONG).show()
             return
         }
 
@@ -36,9 +36,9 @@ class AdbPairingReceiver : BroadcastReceiver() {
                     AdbState.lastPairingCode = code
                     AdbState.isPaired = true
                     AdbWirelessManager.showOpenAppNotification(context, code)
-                    Toast.makeText(context, "NexusGamePlayer Paired! Notification tap karo.", Toast.LENGTH_LONG).show()
+                    Toast.makeText(context, "NexusGamePlayer paired! Tap notification to return.", Toast.LENGTH_LONG).show()
                 } else {
-                    Toast.makeText(context, "Pairing failed! Code ya port expire ho gaya, dobara try karo.", Toast.LENGTH_LONG).show()
+                    Toast.makeText(context, "Pairing failed. Code expired, please try again.", Toast.LENGTH_LONG).show()
                     AdbWirelessManager.showPairingNotification(context)
                 }
                 pending.finish()

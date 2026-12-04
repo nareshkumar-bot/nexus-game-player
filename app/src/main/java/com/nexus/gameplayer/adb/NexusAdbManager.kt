@@ -71,10 +71,14 @@ class NexusAdbManager private constructor(private val appCtx: Context) : AbsAdbC
         } else false
     }.getOrDefault(false)
 
+    @Synchronized
     fun execShell(cmd: String) {
+        if (!isConnected) return
         runCatching {
-            val stream = shellStream ?: return
-            stream.openOutputStream().apply {
+            if (shellStream == null || shellStream!!.isClosed) {
+                shellStream = openStream("shell:")
+            }
+            shellStream?.openOutputStream()?.apply {
                 write("$cmd\n".toByteArray())
                 flush()
             }
@@ -101,6 +105,9 @@ class NexusAdbManager private constructor(private val appCtx: Context) : AbsAdbC
                             "BTN_RIGHT" -> "Mouse-R"
                             "BTN_MIDDLE" -> "Mouse-M"
                             "KEY_RIGHTCTRL" -> "R-Ctrl"
+                            "KEY_LEFTCTRL" -> "L-Ctrl"
+                            "KEY_RIGHTALT" -> "R-Alt"
+                            "KEY_LEFTALT" -> "L-Alt"
                             else -> token.removePrefix("KEY_")
                         }
                         onKeyDown(mapped)

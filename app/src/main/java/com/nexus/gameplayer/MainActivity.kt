@@ -39,6 +39,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (Settings.canDrawOverlays(this) && hasUsageAccess()) {
+            startForegroundService(Intent(this, FloatingOverlayService::class.java))
+        }
         if (Build.VERSION.SDK_INT >= 33) {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 100)
         }
@@ -73,10 +76,10 @@ class MainActivity : ComponentActivity() {
                                 },
                                 onPlayGame = { game ->
                                     if (!Settings.canDrawOverlays(this@MainActivity)) {
-                                        Toast.makeText(this@MainActivity, "Overlay permission allow karo", Toast.LENGTH_LONG).show()
+                                        Toast.makeText(this@MainActivity, "Please allow Overlay permission", Toast.LENGTH_LONG).show()
                                         startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
                                     } else if (!hasUsageAccess()) {
-                                        Toast.makeText(this@MainActivity, "Usage Access allow karo", Toast.LENGTH_LONG).show()
+                                        Toast.makeText(this@MainActivity, "Please allow Usage Access permission", Toast.LENGTH_LONG).show()
                                         startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
 
                                     } else {
