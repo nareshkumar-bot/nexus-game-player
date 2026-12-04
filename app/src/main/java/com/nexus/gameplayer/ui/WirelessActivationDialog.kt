@@ -1,9 +1,10 @@
 package com.nexus.gameplayer.ui
 
 import android.content.Intent
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.widget.Toast
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -27,18 +28,25 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.nexus.gameplayer.adb.AdbState
 import com.nexus.gameplayer.adb.AdbWirelessManager
+import com.nexus.gameplayer.adb.InputInjector
+import com.nexus.gameplayer.adb.NexusAdbManager
+import java.util.concurrent.Executors
 
 @Composable
 fun WirelessActivationDialog(onDismiss: () -> Unit) {
     val ctx = LocalContext.current
     val colors = MaterialTheme.colorScheme
     val lifecycleOwner = LocalLifecycleOwner.current
+    var connecting by remember { mutableStateOf(false) }
 
     DisposableEffect(lifecycleOwner) {
         AdbState.refreshSystemFlags(ctx)
         AdbWirelessManager.startDiscovery(ctx)
         val obs = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) AdbState.refreshSystemFlags(ctx)
+            if (event == Lifecycle.Event.ON_RESUME) {
+                AdbState.refreshSystemFlags(ctx)
+                AdbWirelessManager.startDiscovery(ctx)
+            }
         }
         lifecycleOwner.lifecycle.addObserver(obs)
         onDispose {
@@ -76,23 +84,37 @@ fun WirelessActivationDialog(onDismiss: () -> Unit) {
                         .onFailure { ctx.startActivity(Intent(Settings.ACTION_SETTINGS)) }
                 }
                 StepCard("4. Open Settings to Pair (Notification Input)", AdbState.isPaired, "PAIR") {
+                    AdbWirelessManager.startDiscovery(ctx)
                     AdbWirelessManager.showPairingNotification(ctx)
-                    Toast.makeText(ctx, "Notification shade mein Pairing Code daalo!", Toast.LENGTH_LONG).show()
+                    Toast.makeText(ctx, "Pair with pairing code kholo aur Notification mein 6-digit code daalo!", Toast.LENGTH_LONG).show()
                     runCatching { ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)) }
                 }
-                val portReady = AdbState.connectPort > 0 || AdbState.pairingPort > 0
-                val portLabel = if (AdbState.connectPort > 0) "PORT ${AdbState.connectPort}" else if (AdbState.pairingPort > 0) "PAIR ${AdbState.pairingPort}" else "WAITING"
+                val portReady = AdbState.connectPort > 0
+                val portLabel = if (portReady) "PORT ${AdbState.connectPort}" else "WAITING"
                 StepCard("5. Auto Port Detection (Wireless ADB)", portReady, portLabel) {
                     AdbWirelessManager.startDiscovery(ctx)
-                    Toast.makeText(ctx, "Scanning Wireless Debugging ports...", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(ctx, "Scanning Wireless Debugging connect port...", Toast.LENGTH_SHORT).show()
                 }
-                StepCard("6. Tap to Activate Nexus Engine", AdbState.isActivated, if (AdbState.isActivated) "ACTIVE" else "ACTIVATE") {
-                    if (AdbState.isWirelessDebug && (AdbState.isPaired || portReady)) {
-                        AdbState.isActivated = true
-                        Toast.makeText(ctx, "Nexus Wireless ADB Activated!", Toast.LENGTH_SHORT).show()
-                        onDismiss()
-                    } else {
-                        Toast.makeText(ctx, "Pehle Wireless Debugging ON karke Pair karo", Toast.LENGTH_LONG).show()
+                StepCard("6. Tap to Activate Nexus Engine", AdbState.isActivated, if (connecting) "..." else "ACTIVATE") {
+                    if (!portReady) {
+                        Toast.makeText(ctx, "Step 5 port detect hone ka wait karo", Toast.LENGTH_SHORT).show()
+                        return@StepCard
+                    }
+                    connecting = true
+                    Executors.newSingleThreadExecutor().execute {
+                        val mgr = NexusAdbManager.getInstance(ctx)
+                        val ok = mgr.connectAndOpenShell(AdbState.connectPort)
+                        Handler(Looper.getMainLooper()).post {
+                            connecting = false
+                            if (ok) {
+                                InputInjector.attachAdb(ctx)
+                                AdbState.isActivated = true
+                                Toast.makeText(ctx, "Nexus Wireless ADB Connected!", Toast.LENGTH_SHORT).show()
+                                onDismiss()
+                            } else {
+                                Toast.makeText(ctx, "Connect failed! Pehle Step 4 se Pair karo.", Toast.LENGTH_LONG).show()
+                            }
+                        }
                     }
                 }
             }
