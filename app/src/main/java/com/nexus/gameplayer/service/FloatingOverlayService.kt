@@ -14,12 +14,13 @@ import android.os.Looper
 import android.provider.Settings
 import android.view.*
 import android.widget.*
-import kotlin.math.abs
 import com.nexus.gameplayer.adb.InputInjector
 import com.nexus.gameplayer.adb.NexusAdbManager
+import kotlin.math.abs
 
 class FloatingOverlayService : Service() {
     private lateinit var wm: WindowManager
+    private var keyCatcher: View? = null
     private var edgeTab: View? = null
     private var sidebarView: View? = null
     private var popupView: View? = null
@@ -38,9 +39,13 @@ class FloatingOverlayService : Service() {
 
     private val watchRunnable = object : Runnable {
         override fun run() {
-            if (System.currentTimeMillis() - startTime > 5000L) {
+            if (System.currentTimeMillis() - startTime > 8000L) {
                 val top = getForegroundPackage()
-                if (top != null && top != gamePkg && top != packageName && !top.contains("systemui") && !top.contains("permissioncontroller")) {
+                val ignored = top == null || top == gamePkg || top == packageName ||
+                    top.contains("systemui") || top.contains("permission") ||
+                    top.contains("honeyboard") || top.contains("inputmethod") ||
+                    top.contains("gboard") || top.contains("gamehome") || top.contains("gametools")
+                if (!ignored) {
                     stopSelf(); return
                 }
             }
@@ -48,7 +53,7 @@ class FloatingOverlayService : Service() {
                 timerSec++
                 timerView?.text = String.format(" ⏱ %02d:%02d ", timerSec / 60, timerSec % 60)
             }
-            handler.postDelayed(this, 1000L)
+            handler.postDelayed(this, 1500L)
         }
     }
 
@@ -58,43 +63,85 @@ class FloatingOverlayService : Service() {
         gameName = intent?.getStringExtra("GAME_NAME") ?: gameName
         gamePkg = intent?.getStringExtra("GAME_PKG") ?: gamePkg
         startTime = System.currentTimeMillis()
+        wm = getSystemService(WINDOW_SERVICE) as WindowManager
+
+        InputInjector.attachAdb(this)
         ActiveGameState.currentPkg = gamePkg
         ActiveGameState.cachedNodes = OverlayPrefs.loadNodes(this, gamePkg)
         ActiveGameState.isRunning = true
-        NexusAdbManager.getInstance(this).startKeyListener { keyName ->
-            val nodes = ActiveGameState.cachedNodes
-            val joy = nodes.firstOrNull { it.kind == "JOYSTICK" || it.label.equals("WASD", true) }
-            if (joy != null && keyName in listOf("W", "A", "S", "D")) {
-                val cx = joy.x + 95f; val cy = joy.y + 85f; val d = 110f
-                val (tx, ty) = when (keyName) {
-                    "W" -> cx to (cy - d); "S" -> cx to (cy + d)
-                    "A" -> (cx - d) to cy; else -> (cx + d) to cy
-                }
-                InputInjector.injectSwipe(cx, cy, tx, ty, 120)
-            } else {
-                val m = nodes.firstOrNull { it.label.equals(keyName, true) }
-                if (m != null) {
-                    val cx = m.x + 95f; val cy = m.y + 85f
-                    InputInjector.injectTap(cx, cy)
-                    if (m.touchMode == "Crazy Tap") InputInjector.injectTap(cx, cy)
-                }
-            }
-        }
-        wm = getSystemService(WINDOW_SERVICE) as WindowManager
+
         startForegroundNotif()
         edgeTab?.let { runCatching { wm.removeView(it) } }
+        keyCatcher?.let { runCatching { wm.removeView(it) } }
+        showKeyCatcher()
         showEdgeTab()
-        ActiveGameState.isRunning = false
-        NexusAdbManager.getInstance(this).stopKeyListener()
+
+        // ADB getevent listener for Mouse clicks (BTN_LEFT / BTN_RIGHT)
+        NexusAdbManager.getInstance(this).startKeyListener { keyName ->
+            if (keyName.startsWith("Mouse")) triggerMappedKey(keyName)
+        }
+
         handler.removeCallbacks(watchRunnable)
-        handler.postDelayed(watchRunnable, 1000L)
+        handler.postDelayed(watchRunnable, 1500L)
         return START_STICKY
+    }
+
+    private fun triggerMappedKey(keyName: String): Boolean {
+        val nodes = ActiveGameState.cachedNodes
+        if (nodes.isEmpty()) return false
+
+        val joy = nodes.firstOrNull { it.kind == "JOYSTICK" || it.label.equals("WASD", true) }
+        if (joy != null && keyName in listOf("W", "A", "S", "D")) {
+            val cx = joy.x + 95f; val cy = joy.y + 85f; val d = 110f
+            val (tx, ty) = when (keyName) {
+                "W" -> cx to (cy - d); "S" -> cx to (cy + d)
+                "A" -> (cx - d) to cy; else -> (cx + d) to cy
+            }
+            InputInjector.injectSwipe(cx, cy, tx, ty, 120)
+            return true
+        }
+
+        val m = nodes.firstOrNull { it.label.equals(keyName, true) } ?: return false
+        val cx = m.x + 95f; val cy = m.y + 85f
+        InputInjector.injectTap(cx, cy)
+        if (m.touchMode == "Crazy Tap") InputInjector.injectTap(cx, cy)
+        return true
+    }
+
+    private fun showKeyCatcher() {
+        val catcher = object : View(this) {
+            override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+                if (editorOverlay != null || event.keyCode == KeyEvent.KEYCODE_BACK) return false
+                val keyName = KeyEvent.keyCodeToString(event.keyCode).removePrefix("KEYCODE_")
+                if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                    if (triggerMappedKey(keyName)) return true
+                } else if (event.action == KeyEvent.ACTION_UP) {
+                    val isMapped = ActiveGameState.cachedNodes.any {
+                        it.label.equals(keyName, true) || (it.kind == "JOYSTICK" && keyName in listOf("W", "A", "S", "D"))
+                    }
+                    if (isMapped) return true
+                }
+                return super.dispatchKeyEvent(event)
+            }
+        }.apply {
+            isFocusable = true
+            isFocusableInTouchMode = true
+        }
+        val p = WindowManager.LayoutParams(
+            1, 1,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+            PixelFormat.TRANSLUCENT
+        ).apply { gravity = Gravity.TOP or Gravity.START }
+        keyCatcher = catcher
+        wm.addView(catcher, p)
+        catcher.requestFocus()
     }
 
     private fun getForegroundPackage(): String? = try {
         val usm = getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
         val now = System.currentTimeMillis()
-        val events = usm.queryEvents(now - 60_000L, now)
+        val events = usm.queryEvents(now - 10_000L, now)
         val ev = UsageEvents.Event()
         var lastPkg: String? = null
         while (events.hasNextEvent()) {
@@ -138,7 +185,7 @@ class FloatingOverlayService : Service() {
     }
 
     private fun toggleSidebar() {
-        if (sidebarView != null) { runCatching { wm.removeView(sidebarView) }; sidebarView = null; return }
+        if (sidebarView != null) { runCatching { wm.removeView(sidebarView) }; sidebarView = null; keyCatcher?.requestFocus(); return }
         val card = SidebarCardBuilder.build(this, gameName, ::handleToolAction) { toggleSidebar() }
         val p = WindowManager.LayoutParams(740, WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL, PixelFormat.TRANSLUCENT).apply { gravity = Gravity.CENTER_VERTICAL or Gravity.START; x = 36 }
         sidebarView = card; wm.addView(card, p)
@@ -178,11 +225,11 @@ class FloatingOverlayService : Service() {
         val done = TextView(this).apply {
             text = "DONE"; gravity = Gravity.CENTER; setTextColor(Color.WHITE); setPadding(0, 16, 0, 16)
             background = GradientDrawable().apply { setColor(Color.parseColor("#3485FF")); cornerRadius = 20f }
-            setOnClickListener { popupView?.let { runCatching { wm.removeView(it) } }; popupView = null }
+            setOnClickListener { popupView?.let { runCatching { wm.removeView(it) } }; popupView = null; keyCatcher?.requestFocus() }
         }
         box.addView(lbl); box.addView(sb); box.addView(done)
-        val p = WindowManager.LayoutParams(620, WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL, PixelFormat.TRANSLUCENT).apply { gravity = Gravity.CENTER }
-        popupView = box; wm.addView(box, p)
+        popupView = box
+        wm.addView(box, WindowManager.LayoutParams(620, WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL, PixelFormat.TRANSLUCENT).apply { gravity = Gravity.CENTER })
     }
 
     private fun showTouchLock() {
@@ -192,7 +239,7 @@ class FloatingOverlayService : Service() {
             var lastTap = 0L
             setOnClickListener {
                 val now = System.currentTimeMillis()
-                if (now - lastTap < 400) { runCatching { wm.removeView(lockView) }; lockView = null }
+                if (now - lastTap < 400) { runCatching { wm.removeView(lockView) }; lockView = null; keyCatcher?.requestFocus() }
                 lastTap = now
             }
         }
@@ -237,8 +284,8 @@ class FloatingOverlayService : Service() {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(8, 0, 8, 0) }
             setOnClickListener { click() }
         }
-        btnRow.addView(pill("OFF", "#EF4444") { crosshairView?.let { runCatching { wm.removeView(it) } }; crosshairView = null; popupView?.let { runCatching { wm.removeView(it) } }; popupView = null })
-        btnRow.addView(pill("DONE", "#3485FF") { popupView?.let { runCatching { wm.removeView(it) } }; popupView = null })
+        btnRow.addView(pill("OFF", "#EF4444") { crosshairView?.let { runCatching { wm.removeView(it) } }; crosshairView = null; popupView?.let { runCatching { wm.removeView(it) } }; popupView = null; keyCatcher?.requestFocus() })
+        btnRow.addView(pill("DONE", "#3485FF") { popupView?.let { runCatching { wm.removeView(it) } }; popupView = null; keyCatcher?.requestFocus() })
         box.addView(btnRow)
         popupView = box
         wm.addView(box, WindowManager.LayoutParams(700, WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL, PixelFormat.TRANSLUCENT).apply { gravity = Gravity.CENTER })
@@ -253,7 +300,11 @@ class FloatingOverlayService : Service() {
 
     private fun openKeymapEditor() {
         if (editorOverlay != null) return
-        val editor = KeymapEditorBuilder.build(this, gamePkg) { editorOverlay?.let { runCatching { wm.removeView(it) } }; editorOverlay = null; ActiveGameState.cachedNodes = OverlayPrefs.loadNodes(this, gamePkg) }
+        val editor = KeymapEditorBuilder.build(this, gamePkg) {
+            editorOverlay?.let { runCatching { wm.removeView(it) } }; editorOverlay = null
+            ActiveGameState.cachedNodes = OverlayPrefs.loadNodes(this, gamePkg)
+            keyCatcher?.requestFocus()
+        }
         editorOverlay = editor
         wm.addView(editor, WindowManager.LayoutParams(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL, PixelFormat.TRANSLUCENT))
     }
@@ -272,6 +323,6 @@ class FloatingOverlayService : Service() {
         ActiveGameState.isRunning = false
         NexusAdbManager.getInstance(this).stopKeyListener()
         handler.removeCallbacks(watchRunnable)
-        listOf(edgeTab, sidebarView, popupView, editorOverlay, crosshairView, fpsView, timerView, lockView).forEach { it?.let { v -> runCatching { wm.removeView(v) } } }
+        listOf(keyCatcher, edgeTab, sidebarView, popupView, editorOverlay, crosshairView, fpsView, timerView, lockView).forEach { it?.let { v -> runCatching { wm.removeView(v) } } }
     }
 }

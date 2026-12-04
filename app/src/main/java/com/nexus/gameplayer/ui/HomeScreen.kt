@@ -1,5 +1,8 @@
 package com.nexus.gameplayer.ui
 
+import android.content.Context
+import android.hardware.input.InputManager
+import android.view.InputDevice
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -11,7 +14,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -27,6 +30,25 @@ import kotlin.math.absoluteValue
 
 data class GameItem(val name: String, val packageName: String)
 
+private fun detectHardware(): Pair<String?, String?> {
+    var kb: String? = null
+    var mouse: String? = null
+    for (id in InputDevice.getDeviceIds()) {
+        val dev = InputDevice.getDevice(id) ?: continue
+        if (dev.isVirtual) continue
+        val src = dev.sources
+        if ((src and InputDevice.SOURCE_KEYBOARD) == InputDevice.SOURCE_KEYBOARD &&
+            dev.keyboardType == InputDevice.KEYBOARD_TYPE_ALPHABETIC
+        ) {
+            kb = dev.name
+        }
+        if ((src and InputDevice.SOURCE_MOUSE) == InputDevice.SOURCE_MOUSE) {
+            mouse = dev.name
+        }
+    }
+    return kb to mouse
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun HomeScreen(
@@ -40,6 +62,18 @@ fun HomeScreen(
     val context = LocalContext.current
     val colors = MaterialTheme.colorScheme
     val pagerState = rememberPagerState(pageCount = { games.size.coerceAtLeast(1) })
+    var hwState by remember { mutableStateOf(detectHardware()) }
+
+    DisposableEffect(context) {
+        val im = context.getSystemService(Context.INPUT_SERVICE) as InputManager
+        val listener = object : InputManager.InputDeviceListener {
+            override fun onInputDeviceAdded(deviceId: Int) { hwState = detectHardware() }
+            override fun onInputDeviceRemoved(deviceId: Int) { hwState = detectHardware() }
+            override fun onInputDeviceChanged(deviceId: Int) { hwState = detectHardware() }
+        }
+        im.registerInputDeviceListener(listener, null)
+        onDispose { im.unregisterInputDeviceListener(listener) }
+    }
 
     Column(
         modifier = Modifier
@@ -158,21 +192,27 @@ fun HomeScreen(
         Spacer(Modifier.height(14.dp))
 
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            DeviceMiniCard("KEYBOARD", "Not Connected", Icons.Default.Keyboard, Modifier.weight(1f))
-            DeviceMiniCard("MOUSE", "Not Connected", Icons.Default.Mouse, Modifier.weight(1f))
+            DeviceMiniCard("KEYBOARD", hwState.first ?: "Not Connected", hwState.first != null, Icons.Default.Keyboard, Modifier.weight(1f))
+            DeviceMiniCard("MOUSE", hwState.second ?: "Not Connected", hwState.second != null, Icons.Default.Mouse, Modifier.weight(1f))
         }
     }
 }
 
 @Composable
-private fun DeviceMiniCard(title: String, status: String, icon: ImageVector, modifier: Modifier) {
+private fun DeviceMiniCard(title: String, status: String, connected: Boolean, icon: ImageVector, modifier: Modifier) {
     val colors = MaterialTheme.colorScheme
     Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = colors.surface), modifier = modifier) {
         Column(modifier = Modifier.padding(14.dp)) {
-            Icon(icon, null, tint = colors.primary, modifier = Modifier.size(28.dp))
+            Icon(icon, null, tint = if (connected) Color(0xFF22C55E) else colors.primary, modifier = Modifier.size(28.dp))
             Spacer(Modifier.height(8.dp))
             Text(title, color = colors.onSurface, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-            Text(status, color = colors.onSurfaceVariant, fontSize = 12.sp)
+            Text(
+                text = status,
+                color = if (connected) Color(0xFF22C55E) else colors.onSurfaceVariant,
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
