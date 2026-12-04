@@ -56,10 +56,14 @@ class FloatingOverlayService : Service() {
         gameName = intent?.getStringExtra("GAME_NAME") ?: gameName
         gamePkg = intent?.getStringExtra("GAME_PKG") ?: gamePkg
         startTime = System.currentTimeMillis()
+        ActiveGameState.currentPkg = gamePkg
+        ActiveGameState.cachedNodes = OverlayPrefs.loadNodes(this, gamePkg)
+        ActiveGameState.isRunning = true
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         startForegroundNotif()
         edgeTab?.let { runCatching { wm.removeView(it) } }
         showEdgeTab()
+        ActiveGameState.isRunning = false
         handler.removeCallbacks(watchRunnable)
         handler.postDelayed(watchRunnable, 1000L)
         return START_STICKY
@@ -227,7 +231,7 @@ class FloatingOverlayService : Service() {
 
     private fun openKeymapEditor() {
         if (editorOverlay != null) return
-        val editor = KeymapEditorBuilder.build(this, gamePkg) { editorOverlay?.let { runCatching { wm.removeView(it) } }; editorOverlay = null }
+        val editor = KeymapEditorBuilder.build(this, gamePkg) { editorOverlay?.let { runCatching { wm.removeView(it) } }; editorOverlay = null; ActiveGameState.cachedNodes = OverlayPrefs.loadNodes(this, gamePkg) }
         editorOverlay = editor
         wm.addView(editor, WindowManager.LayoutParams(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL, PixelFormat.TRANSLUCENT))
     }
@@ -243,6 +247,7 @@ class FloatingOverlayService : Service() {
 
     override fun onDestroy() {
         super.onDestroy()
+        ActiveGameState.isRunning = false
         handler.removeCallbacks(watchRunnable)
         listOf(edgeTab, sidebarView, popupView, editorOverlay, crosshairView, fpsView, timerView, lockView).forEach { it?.let { v -> runCatching { wm.removeView(v) } } }
     }

@@ -34,6 +34,18 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Gaming keymapping overlay" />
         </service>
+        <service
+            android:name=".service.NexusInputService"
+            android:exported="false"
+            android:label="Nexus Keymapping Engine"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/nexus_accessibility_config" />
+        </service>
         <receiver
             android:name=".adb.AdbPairingReceiver"
             android:exported="false" />
