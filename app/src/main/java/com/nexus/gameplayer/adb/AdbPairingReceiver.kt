@@ -15,8 +15,7 @@ class AdbPairingReceiver : BroadcastReceiver() {
         if (code.length == 6 && code.all { it.isDigit() }) {
             AdbState.lastPairingCode = code
             AdbState.isPaired = true
-            AdbWirelessManager.cancelNotification(context)
-            Toast.makeText(context, "Pairing Code $code Received! Tap ACTIVATE in app.", Toast.LENGTH_LONG).show()
+            AdbWirelessManager.showOpenAppNotification(context, code)
         } else {
             Toast.makeText(context, "6-digit valid code daalo", Toast.LENGTH_SHORT).show()
             AdbWirelessManager.showPairingNotification(context)

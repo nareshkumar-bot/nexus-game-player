@@ -5,19 +5,27 @@ import android.content.Context
 import android.content.Intent
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
+import com.nexus.gameplayer.MainActivity
 
 object AdbWirelessManager {
     const val KEY_PAIR_CODE = "key_pair_code"
     private const val CH_ID = "nexus_adb_pair"
-    private const val NOTIF_ID = 909
+    private const val NOTIF_PAIR_ID = 909
+    private const val NOTIF_OPEN_ID = 910
     private var nsdManager: NsdManager? = null
     private var pairListener: NsdManager.DiscoveryListener? = null
     private var connListener: NsdManager.DiscoveryListener? = null
 
-    fun showPairingNotification(ctx: Context) {
+    private fun ensureChannel(ctx: Context): NotificationManager {
         val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        nm.createNotificationChannel(NotificationChannel(CH_ID, "Wireless ADB Pairing", NotificationManager.IMPORTANCE_HIGH))
+        nm.createNotificationChannel(
+            NotificationChannel(CH_ID, "Wireless ADB Pairing", NotificationManager.IMPORTANCE_HIGH)
+        )
+        return nm
+    }
 
+    fun showPairingNotification(ctx: Context) {
+        val nm = ensureChannel(ctx)
         val remoteInput = RemoteInput.Builder(KEY_PAIR_CODE).setLabel("Enter 6-digit pairing code").build()
         val intent = Intent(ctx, AdbPairingReceiver::class.java)
         val pi = PendingIntent.getBroadcast(
@@ -35,12 +43,29 @@ object AdbWirelessManager {
             .addAction(action)
             .setOngoing(true)
             .build()
-        nm.notify(NOTIF_ID, notif)
+        nm.notify(NOTIF_PAIR_ID, notif)
     }
 
-    fun cancelNotification(ctx: Context) {
-        val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        nm.cancel(NOTIF_ID)
+    fun showOpenAppNotification(ctx: Context, code: String) {
+        val nm = ensureChannel(ctx)
+        nm.cancel(NOTIF_PAIR_ID)
+
+        val openIntent = Intent(ctx, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val openPi = PendingIntent.getActivity(
+            ctx, 202, openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val notif = Notification.Builder(ctx, CH_ID)
+            .setSmallIcon(android.R.drawable.ic_media_play)
+            .setContentTitle("Code $code Received!")
+            .setContentText("Tap here to open Nexus Game Player directly")
+            .setContentIntent(openPi)
+            .setAutoCancel(true)
+            .build()
+        nm.notify(NOTIF_OPEN_ID, notif)
     }
 
     fun startDiscovery(ctx: Context) {
