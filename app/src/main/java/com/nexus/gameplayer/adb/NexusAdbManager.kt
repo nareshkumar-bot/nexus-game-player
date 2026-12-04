@@ -5,13 +5,16 @@ import android.os.Build
 import android.sun.security.x509.*
 import io.github.muntashirakon.adb.AbsAdbConnectionManager
 import io.github.muntashirakon.adb.AdbStream
+import java.io.BufferedReader
 import java.io.File
+import java.io.InputStreamReader
 import java.math.BigInteger
 import java.security.*
 import java.security.cert.Certificate
 import java.security.cert.CertificateFactory
 import java.security.spec.PKCS8EncodedKeySpec
 import java.util.*
+import java.util.concurrent.Executors
 
 class NexusAdbManager private constructor(private val appCtx: Context) : AbsAdbConnectionManager() {
     private val keyFile = File(appCtx.filesDir, "nexus_adb.key")
@@ -19,6 +22,8 @@ class NexusAdbManager private constructor(private val appCtx: Context) : AbsAdbC
     private var mPrivateKey: PrivateKey
     private var mCertificate: Certificate
     private var shellStream: AdbStream? = null
+    private var keyStream: AdbStream? = null
+    @Volatile private var readingKeys = false
 
     init {
         api = Build.VERSION.SDK_INT
@@ -56,38 +61,59 @@ class NexusAdbManager private constructor(private val appCtx: Context) : AbsAdbC
     override fun getCertificate(): Certificate = mCertificate
     override fun getDeviceName(): String = "NexusGamePlayer"
 
-    fun pairDevice(port: Int, code: String): Boolean {
-        return try {
-            pair("127.0.0.1", port, code)
-        } catch (e: Exception) {
-            e.printStackTrace()
-            false
-        }
-    }
+    fun pairDevice(port: Int, code: String): Boolean = runCatching { pair("127.0.0.1", port, code) }.getOrDefault(false)
 
-    fun connectAndOpenShell(port: Int): Boolean {
-        return try {
-            if (!isConnected) connect("127.0.0.1", port)
-            if (isConnected) {
-                shellStream = openStream("shell:")
-                true
-            } else false
-        } catch (e: Exception) {
-            e.printStackTrace()
-            false
-        }
-    }
+    fun connectAndOpenShell(port: Int): Boolean = runCatching {
+        if (!isConnected) connect("127.0.0.1", port)
+        if (isConnected) {
+            shellStream = openStream("shell:")
+            true
+        } else false
+    }.getOrDefault(false)
 
     fun execShell(cmd: String) {
-        try {
+        runCatching {
             val stream = shellStream ?: return
             stream.openOutputStream().apply {
                 write("$cmd\n".toByteArray())
                 flush()
             }
-        } catch (e: Exception) {
-            e.printStackTrace()
         }
+    }
+
+    fun startKeyListener(onKeyDown: (String) -> Unit) {
+        stopKeyListener()
+        if (!isConnected) return
+        readingKeys = true
+        Executors.newSingleThreadExecutor().execute {
+            runCatching {
+                val stream = openStream("shell:getevent -l")
+                keyStream = stream
+                val reader = BufferedReader(InputStreamReader(stream.openInputStream()))
+                while (readingKeys) {
+                    val line = reader.readLine() ?: break
+                    if (line.contains("EV_KEY") && line.contains("DOWN")) {
+                        val token = line.trim().split(Regex("\\s+")).firstOrNull {
+                            it.startsWith("KEY_") || it.startsWith("BTN_")
+                        } ?: continue
+                        val mapped = when (token) {
+                            "BTN_LEFT" -> "Mouse-L"
+                            "BTN_RIGHT" -> "Mouse-R"
+                            "BTN_MIDDLE" -> "Mouse-M"
+                            "KEY_RIGHTCTRL" -> "R-Ctrl"
+                            else -> token.removePrefix("KEY_")
+                        }
+                        onKeyDown(mapped)
+                    }
+                }
+            }
+        }
+    }
+
+    fun stopKeyListener() {
+        readingKeys = false
+        runCatching { keyStream?.close() }
+        keyStream = null
     }
 
     companion object {

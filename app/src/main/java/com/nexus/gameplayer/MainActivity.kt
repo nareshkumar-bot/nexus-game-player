@@ -78,9 +78,7 @@ class MainActivity : ComponentActivity() {
                                     } else if (!hasUsageAccess()) {
                                         Toast.makeText(this@MainActivity, "Usage Access allow karo", Toast.LENGTH_LONG).show()
                                         startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
-                                    } else if (!isKeymapServiceEnabled()) {
-                                        Toast.makeText(this@MainActivity, "Real Tap ke liye Accessibility mein 'Nexus Keymapping Engine' ON karo", Toast.LENGTH_LONG).show()
-                                        startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+
                                     } else {
                                         val svc = Intent(this@MainActivity, FloatingOverlayService::class.java).apply {
                                             putExtra("GAME_NAME", game.name)

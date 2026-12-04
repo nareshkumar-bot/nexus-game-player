@@ -15,6 +15,8 @@ import android.provider.Settings
 import android.view.*
 import android.widget.*
 import kotlin.math.abs
+import com.nexus.gameplayer.adb.InputInjector
+import com.nexus.gameplayer.adb.NexusAdbManager
 
 class FloatingOverlayService : Service() {
     private lateinit var wm: WindowManager
@@ -59,11 +61,31 @@ class FloatingOverlayService : Service() {
         ActiveGameState.currentPkg = gamePkg
         ActiveGameState.cachedNodes = OverlayPrefs.loadNodes(this, gamePkg)
         ActiveGameState.isRunning = true
+        NexusAdbManager.getInstance(this).startKeyListener { keyName ->
+            val nodes = ActiveGameState.cachedNodes
+            val joy = nodes.firstOrNull { it.kind == "JOYSTICK" || it.label.equals("WASD", true) }
+            if (joy != null && keyName in listOf("W", "A", "S", "D")) {
+                val cx = joy.x + 95f; val cy = joy.y + 85f; val d = 110f
+                val (tx, ty) = when (keyName) {
+                    "W" -> cx to (cy - d); "S" -> cx to (cy + d)
+                    "A" -> (cx - d) to cy; else -> (cx + d) to cy
+                }
+                InputInjector.injectSwipe(cx, cy, tx, ty, 120)
+            } else {
+                val m = nodes.firstOrNull { it.label.equals(keyName, true) }
+                if (m != null) {
+                    val cx = m.x + 95f; val cy = m.y + 85f
+                    InputInjector.injectTap(cx, cy)
+                    if (m.touchMode == "Crazy Tap") InputInjector.injectTap(cx, cy)
+                }
+            }
+        }
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         startForegroundNotif()
         edgeTab?.let { runCatching { wm.removeView(it) } }
         showEdgeTab()
         ActiveGameState.isRunning = false
+        NexusAdbManager.getInstance(this).stopKeyListener()
         handler.removeCallbacks(watchRunnable)
         handler.postDelayed(watchRunnable, 1000L)
         return START_STICKY
@@ -248,6 +270,7 @@ class FloatingOverlayService : Service() {
     override fun onDestroy() {
         super.onDestroy()
         ActiveGameState.isRunning = false
+        NexusAdbManager.getInstance(this).stopKeyListener()
         handler.removeCallbacks(watchRunnable)
         listOf(edgeTab, sidebarView, popupView, editorOverlay, crosshairView, fpsView, timerView, lockView).forEach { it?.let { v -> runCatching { wm.removeView(v) } } }
     }
