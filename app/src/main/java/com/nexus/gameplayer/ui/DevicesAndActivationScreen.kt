@@ -60,7 +60,7 @@ fun DevicesAndActivationScreen(onOpenActivation: () -> Unit) {
                     Button(
                         onClick = {
                             AdbState.isActivated = true
-                            InputInjector.initialize()
+                            InputInjector.attachAdb(ctx)
                             Toast.makeText(ctx, "Active with Root Permissions", Toast.LENGTH_LONG).show()
                         },
                         shape = RoundedCornerShape(8.dp),
