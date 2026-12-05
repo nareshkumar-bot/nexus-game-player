@@ -80,6 +80,18 @@ class NexusAdbManager private constructor(private val appCtx: Context) : AbsAdbC
         }
     }
 
+    private fun linuxCodeToKey(c: Int): String = when (c) {
+        272 -> "Mouse-L"; 273 -> "Mouse-R"; 274 -> "Mouse-M"
+        1 -> "ESCAPE"; 17 -> "W"; 30 -> "A"; 31 -> "S"; 32 -> "D"
+        57 -> "SPACE"; 19 -> "R"; 18 -> "E"; 16 -> "Q"; 33 -> "F"; 34 -> "G"
+        46 -> "C"; 47 -> "V"; 48 -> "B"; 49 -> "N"; 50 -> "M"; 45 -> "X"; 44 -> "Z"
+        2 -> "1"; 3 -> "2"; 4 -> "3"; 5 -> "4"; 6 -> "5"; 15 -> "TAB"
+        29 -> "CTRL_LEFT"; 97 -> "CTRL_RIGHT"; 56 -> "ALT_LEFT"; 100 -> "ALT_RIGHT"
+        42 -> "SHIFT_LEFT"; 54 -> "SHIFT_RIGHT"
+        103 -> "DPAD_UP"; 108 -> "DPAD_DOWN"; 105 -> "DPAD_LEFT"; 106 -> "DPAD_RIGHT"
+        else -> "KEY_$c"
+    }
+
     fun startInputListener(
         onKey: (key: String, isDown: Boolean) -> Unit,
         onMouseMove: (dx: Int, dy: Int) -> Unit,
@@ -88,54 +100,20 @@ class NexusAdbManager private constructor(private val appCtx: Context) : AbsAdbC
         stopKeyListener()
         if (!isConnected) return
         readingKeys = true
+        val binPath = "${appCtx.applicationInfo.nativeLibraryDir}/libnexus_grab.so"
         Executors.newSingleThreadExecutor().execute {
             runCatching {
-                val stream = openStream("shell:getevent -l")
+                val stream = openStream("shell:$binPath")
                 keyStream = stream
                 val reader = BufferedReader(InputStreamReader(stream.openInputStream()))
-                var accX = 0; var accY = 0
-                var lastMoveMs = 0L
                 while (readingKeys) {
                     val line = reader.readLine() ?: break
-                    if (line.contains("EV_KEY")) {
-                        val isDown = line.contains("DOWN") || line.endsWith("00000001")
-                        val isUp = line.contains("UP") || line.endsWith("00000000")
-                        if (!isDown && !isUp) continue
-                        val token = line.trim().split(Regex("\\s+")).firstOrNull {
-                            it.startsWith("KEY_") || it.startsWith("BTN_")
-                        } ?: continue
-                        val mapped = when (token) {
-                            "BTN_LEFT" -> "Mouse-L"
-                            "BTN_RIGHT" -> "Mouse-R"
-                            "BTN_MIDDLE" -> "Mouse-M"
-                            "KEY_RIGHTCTRL" -> "CTRL_RIGHT"
-                            "KEY_LEFTCTRL" -> "CTRL_LEFT"
-                            "KEY_RIGHTALT" -> "ALT_RIGHT"
-                            "KEY_LEFTALT" -> "ALT_LEFT"
-                            "KEY_LEFTSHIFT" -> "SHIFT_LEFT"
-                            "KEY_RIGHTSHIFT" -> "SHIFT_RIGHT"
-                            "KEY_ESC" -> "ESCAPE"
-                            "KEY_UP" -> "DPAD_UP"
-                            "KEY_DOWN" -> "DPAD_DOWN"
-                            "KEY_LEFT" -> "DPAD_LEFT"
-                            "KEY_RIGHT" -> "DPAD_RIGHT"
-                            else -> token.removePrefix("KEY_")
-                        }
-                        onKey(mapped, isDown)
-                    } else if (line.contains("EV_REL")) {
-                        val tokens = line.trim().split(Regex("\\s+"))
-                        val hex = tokens.lastOrNull() ?: continue
-                        val delta = runCatching { java.lang.Long.parseLong(hex, 16).toInt() }.getOrDefault(0)
-                        when {
-                            line.contains("REL_X") -> accX += delta
-                            line.contains("REL_Y") -> accY += delta
-                            line.contains("REL_WHEEL") && delta != 0 -> onMouseWheel(delta)
-                        }
-                        val now = System.currentTimeMillis()
-                        if ((accX != 0 || accY != 0) && now - lastMoveMs >= 25L) {
-                            onMouseMove(accX, accY)
-                            accX = 0; accY = 0; lastMoveMs = now
-                        }
+                    val p = line.trim().split(" ")
+                    if (p.size < 2) continue
+                    when (p[0]) {
+                        "K" -> if (p.size >= 3) onKey(linuxCodeToKey(p[1].toIntOrNull() ?: 0), p[2] == "1")
+                        "R" -> if (p.size >= 3) onMouseMove(p[1].toIntOrNull() ?: 0, p[2].toIntOrNull() ?: 0)
+                        "W" -> onMouseWheel(p[1].toIntOrNull() ?: 0)
                     }
                 }
             }

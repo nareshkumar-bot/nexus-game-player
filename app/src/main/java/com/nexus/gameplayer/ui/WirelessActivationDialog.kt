@@ -55,6 +55,25 @@ fun WirelessActivationDialog(onDismiss: () -> Unit) {
         }
     }
 
+    LaunchedEffect(AdbState.connectPort) {
+        if (AdbState.connectPort > 0 && !AdbState.isActivated && !connecting) {
+            connecting = true
+            Executors.newSingleThreadExecutor().execute {
+                val ok = NexusAdbManager.getInstance(ctx).connectAndOpenShell(AdbState.connectPort)
+                Handler(Looper.getMainLooper()).post {
+                    connecting = false
+                    if (ok) {
+                        InputInjector.attachAdb(ctx)
+                        AdbState.isPaired = true
+                        AdbState.isActivated = true
+                        Toast.makeText(ctx, "Auto-Connected to Wireless ADB!", Toast.LENGTH_SHORT).show()
+                        onDismiss()
+                    }
+                }
+            }
+        }
+    }
+
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Card(
             shape = RoundedCornerShape(22.dp),

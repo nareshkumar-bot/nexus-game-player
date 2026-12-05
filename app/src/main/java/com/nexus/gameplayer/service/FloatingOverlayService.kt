@@ -152,7 +152,7 @@ class FloatingOverlayService : Service() {
         NexusAdbManager.getInstance(this).startInputListener(
             onKey = { key, isDown ->
                 if (editorOverlay != null) return@startInputListener
-                if (isDown) heldKeys.add(key) else heldKeys.remove(key)
+                if (isDown) { if (!heldKeys.add(key)) return@startInputListener } else { heldKeys.remove(key) }
                 if (isDown) handleKeyDown(key)
             },
             onMouseMove = { dx, dy ->
