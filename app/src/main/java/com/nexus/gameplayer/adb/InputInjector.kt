@@ -1,38 +1,56 @@
 package com.nexus.gameplayer.adb
 
 import android.content.Context
-import android.util.Log
-import java.io.DataOutputStream
-import java.util.concurrent.ArrayBlockingQueue
-import java.util.concurrent.ThreadPoolExecutor
-import java.util.concurrent.TimeUnit
+import java.util.concurrent.Executors
 
 object InputInjector {
-    // Small queue with DiscardOldestPolicy so ADB shell NEVER jams or lags
-    private val tapExec = ThreadPoolExecutor(
-        1, 1, 0L, TimeUnit.MILLISECONDS,
-        ArrayBlockingQueue(4), ThreadPoolExecutor.DiscardOldestPolicy()
-    )
+    private val exec = Executors.newSingleThreadExecutor()
     private var adbManager: NexusAdbManager? = null
-    private var rootOs: DataOutputStream? = null
+    @Volatile private var serverStarted = false
 
-    fun attachAdb(ctx: Context) { adbManager = NexusAdbManager.getInstance(ctx) }
-
-    fun initialize() {
-        runCatching { rootOs = DataOutputStream(Runtime.getRuntime().exec("su").outputStream) }
-            .onFailure { Log.w("NexusInput", "Using Wireless ADB") }
+    fun attachAdb(ctx: Context) {
+        adbManager = NexusAdbManager.getInstance(ctx)
+        startTouchServer()
     }
 
-    private fun runCmd(cmd: String) {
-        tapExec.execute {
-            val mgr = adbManager
-            if (mgr != null && mgr.isConnected) mgr.execShell(cmd)
-            else runCatching { rootOs?.writeBytes("$cmd\n"); rootOs?.flush() }
+    fun startTouchServer() {
+        val mgr = adbManager ?: return
+        if (!mgr.isConnected || serverStarted) return
+        serverStarted = true
+        exec.execute {
+            val cmd = "CLASSPATH=\$(pm path com.nexus.gameplayer | head -n 1 | sed 's/package://') app_process / com.nexus.gameplayer.server.NexusTouchServer"
+            mgr.execShell(cmd)
         }
     }
 
-    fun injectTap(x: Float, y: Float) = runCmd("input tap ${x.toInt()} ${y.toInt()}")
+    fun resetServerState() { serverStarted = false }
 
-    fun injectSwipe(x1: Float, y1: Float, x2: Float, y2: Float, duration: Int) =
-        runCmd("input swipe ${x1.toInt()} ${y1.toInt()} ${x2.toInt()} ${y2.toInt()} $duration")
+    private fun send(line: String) {
+        val mgr = adbManager ?: return
+        if (!mgr.isConnected) return
+        if (!serverStarted) startTouchServer()
+        exec.execute { mgr.execShell(line) }
+    }
+
+    fun down(pointerId: Int, x: Float, y: Float) = send("D $pointerId ${x.toInt()} ${y.toInt()}")
+    fun move(pointerId: Int, x: Float, y: Float) = send("M $pointerId ${x.toInt()} ${y.toInt()}")
+    fun up(pointerId: Int) = send("U $pointerId")
+    fun injectTap(x: Float, y: Float, pointerId: Int = 2) = send("T $pointerId ${x.toInt()} ${y.toInt()}")
+
+    fun injectSwipe(x1: Float, y1: Float, x2: Float, y2: Float, duration: Int, pointerId: Int = 3) {
+        exec.execute {
+            val mgr = adbManager ?: return@execute
+            if (!mgr.isConnected) return@execute
+            val steps = (duration / 15).coerceIn(3, 20)
+            mgr.execShell("D $pointerId ${x1.toInt()} ${y1.toInt()}")
+            for (s in 1..steps) {
+                val t = s.toFloat() / steps
+                val cx = x1 + (x2 - x1) * t
+                val cy = y1 + (y2 - y1) * t
+                mgr.execShell("M $pointerId ${cx.toInt()} ${cy.toInt()}")
+                Thread.sleep(15)
+            }
+            mgr.execShell("U $pointerId")
+        }
+    }
 }
