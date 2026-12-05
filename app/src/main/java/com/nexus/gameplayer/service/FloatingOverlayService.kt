@@ -29,6 +29,7 @@ class FloatingOverlayService : Service() {
     private var crosshairView: CrosshairView? = null
     private var cursorView: View? = null
     private var cursorParams: WindowManager.LayoutParams? = null
+    private var cursorHider: View? = null
     private var lockBadge: TextView? = null
     private var fpsView: TextView? = null
     private var timerView: TextView? = null
@@ -37,17 +38,36 @@ class FloatingOverlayService : Service() {
     private var gamePkg = ""
     private var isOverlayVisible = false
     private var isViewLocked = false
-    private var joyFingerDown = false
-    private var joyLastX = 0f; private var joyLastY = 0f
-    private var viewFingerDown = false
-    private var viewCurX = 0f; private var viewCurY = 0f
     private var cursorX = 500f; private var cursorY = 300f
+    private var lastAimSwipeMs = 0L
     private var chStyle = 0
     private var chColor = Color.parseColor("#00D2FF")
     private val handler = Handler(Looper.getMainLooper())
     private val macroExec = Executors.newCachedThreadPool()
     private val heldKeys = ConcurrentHashMap.newKeySet<String>()
     private var timerSec = 0
+
+    private val joyLoop = object : Runnable {
+        override fun run() {
+            if (isOverlayVisible && editorOverlay == null && heldKeys.isNotEmpty()) {
+                val joy = ActiveGameState.cachedNodes.firstOrNull { it.kind == "JOYSTICK" }
+                if (joy != null) {
+                    var dx = 0f; var dy = 0f
+                    val dist = (joy.radius * 0.65f).coerceIn(70f, 180f)
+                    if (heldKeys.any { keysMatch(joy.keyUp, it) }) dy -= dist
+                    if (heldKeys.any { keysMatch(joy.keyDown, it) }) dy += dist
+                    if (heldKeys.any { keysMatch(joy.keyLeft, it) }) dx -= dist
+                    if (heldKeys.any { keysMatch(joy.keyRight, it) }) dx += dist
+                    if (dx != 0f || dy != 0f) {
+                        val cx = joy.x + (joy.radius / 2f) + 25f
+                        val cy = joy.y + (joy.radius / 2f) + 25f
+                        InputInjector.injectSwipe(cx, cy, cx + dx, cy + dy, 120)
+                    }
+                }
+            }
+            handler.postDelayed(this, 130L)
+        }
+    }
 
     private val watchRunnable = object : Runnable {
         override fun run() {
@@ -75,7 +95,17 @@ class FloatingOverlayService : Service() {
         val reqName = intent?.getStringExtra("GAME_NAME")
         if (!reqPkg.isNullOrBlank() && !reqName.isNullOrBlank()) activateForGame(reqName, reqPkg)
         handler.removeCallbacks(watchRunnable); handler.postDelayed(watchRunnable, 1000L)
+        handler.removeCallbacks(joyLoop); handler.postDelayed(joyLoop, 130L)
         return START_STICKY
+    }
+
+    private fun keysMatch(saved: String, incoming: String): Boolean {
+        if (saved.equals(incoming, true)) return true
+        if ((saved.equals("R-Ctrl", true) && incoming == "CTRL_RIGHT") ||
+            (saved.equals("L-Ctrl", true) && incoming == "CTRL_LEFT") ||
+            (saved.equals("R-Alt", true) && incoming == "ALT_RIGHT") ||
+            (saved.equals("L-Alt", true) && incoming == "ALT_LEFT")) return true
+        return false
     }
 
     private fun showNexusCursor() {
@@ -95,39 +125,21 @@ class FloatingOverlayService : Service() {
         cursorView = cv; cursorParams = p; wm.addView(cv, p)
     }
 
-    private fun keysMatch(saved: String, incoming: String): Boolean {
-        if (saved.equals(incoming, true)) return true
-        if ((saved.equals("R-Ctrl", true) && incoming == "CTRL_RIGHT") ||
-            (saved.equals("L-Ctrl", true) && incoming == "CTRL_LEFT") ||
-            (saved.equals("R-Alt", true) && incoming == "ALT_RIGHT") ||
-            (saved.equals("L-Alt", true) && incoming == "ALT_LEFT")) return true
-        return false
-    }
-
-    private fun updateJoystickState() {
-        val joy = ActiveGameState.cachedNodes.firstOrNull { it.kind == "JOYSTICK" } ?: return
-        var dx = 0f; var dy = 0f
-        val dist = (joy.radius * 0.65f).coerceIn(70f, 180f)
-        if (heldKeys.any { keysMatch(joy.keyUp, it) }) dy -= dist
-        if (heldKeys.any { keysMatch(joy.keyDown, it) }) dy += dist
-        if (heldKeys.any { keysMatch(joy.keyLeft, it) }) dx -= dist
-        if (heldKeys.any { keysMatch(joy.keyRight, it) }) dx += dist
-        val cx = joy.x + (joy.radius / 2f) + 25f; val cy = joy.y + (joy.radius / 2f) + 25f
-        if (dx != 0f || dy != 0f) {
-            if (!joyFingerDown) { InputInjector.injectMotion("DOWN", cx, cy); joyFingerDown = true }
-            joyLastX = cx + dx; joyLastY = cy + dy
-            InputInjector.injectMotion("MOVE", joyLastX, joyLastY)
-        } else if (joyFingerDown) {
-            InputInjector.injectMotion("UP", joyLastX, joyLastY); joyFingerDown = false
+    private fun setSystemCursorHidden(hide: Boolean) {
+        if (hide && cursorHider == null) {
+            val hider = View(this).apply {
+                pointerIcon = PointerIcon.getSystemIcon(this@FloatingOverlayService, PointerIcon.TYPE_NULL)
+            }
+            val p = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+                PixelFormat.TRANSLUCENT
+            )
+            cursorHider = hider; wm.addView(hider, p)
+        } else if (!hide && cursorHider != null) {
+            runCatching { wm.removeView(cursorHider) }; cursorHider = null
         }
-    }
-
-    private fun resumeJoystickAfterTap() {
-        if (joyFingerDown) { joyFingerDown = false; handler.postDelayed({ updateJoystickState() }, 45L) }
-    }
-
-    private fun releaseViewFinger() {
-        if (viewFingerDown) { InputInjector.injectMotion("UP", viewCurX, viewCurY); viewFingerDown = false }
     }
 
     private fun activateForGame(name: String, pkg: String) {
@@ -141,7 +153,6 @@ class FloatingOverlayService : Service() {
             onKey = { key, isDown ->
                 if (editorOverlay != null) return@startInputListener
                 if (isDown) heldKeys.add(key) else heldKeys.remove(key)
-                updateJoystickState()
                 if (isDown) handleKeyDown(key)
             },
             onMouseMove = { dx, dy ->
@@ -152,30 +163,28 @@ class FloatingOverlayService : Service() {
                     cursorY = (cursorY + dy * 1.5f).coerceIn(0f, dm.heightPixels.toFloat())
                     handler.post { cursorParams?.let { it.x = cursorX.toInt(); it.y = cursorY.toInt(); cursorView?.let { v -> runCatching { wm.updateViewLayout(v, it) } } } }
                 } else {
+                    val now = System.currentTimeMillis()
+                    if (now - lastAimSwipeMs < 70L) return@startInputListener
+                    lastAimSwipeMs = now
                     val vNode = ActiveGameState.cachedNodes.firstOrNull { it.kind == "VIEW" } ?: return@startInputListener
                     val cx = vNode.x + 67f; val cy = vNode.y + 67f
-                    if (!viewFingerDown) { viewCurX = cx; viewCurY = cy; InputInjector.injectMotion("DOWN", viewCurX, viewCurY); viewFingerDown = true }
-                    viewCurX += dx * (vNode.sensX / 150f); viewCurY += dy * (vNode.sensY / 150f)
-                    if (viewCurX < 60f || viewCurX > dm.widthPixels - 60f || viewCurY < 60f || viewCurY > dm.heightPixels - 60f) {
-                        releaseViewFinger(); viewCurX = cx; viewCurY = cy; InputInjector.injectMotion("DOWN", cx, cy); viewFingerDown = true
-                    } else {
-                        InputInjector.injectMotion("MOVE", viewCurX, viewCurY)
-                    }
+                    val tx = (cx + dx * (vNode.sensX / 120f)).coerceIn(60f, dm.widthPixels - 60f)
+                    val ty = (cy + dy * (vNode.sensY / 120f)).coerceIn(60f, dm.heightPixels - 60f)
+                    InputInjector.injectSwipe(cx, cy, tx, ty, 35)
                 }
             },
             onMouseWheel = { delta ->
                 if (editorOverlay != null) return@startInputListener
                 val sc = ActiveGameState.cachedNodes.firstOrNull { it.kind == "SCROLL" } ?: return@startInputListener
                 InputInjector.injectSwipe(sc.x + 67f, sc.y + 67f, sc.x + 67f, sc.y + 67f + if (delta > 0) -140f else 140f, 80)
-                resumeJoystickAfterTap()
             }
         )
     }
 
     private fun toggleMouseLock() {
         isViewLocked = !isViewLocked
-        if (!isViewLocked) releaseViewFinger()
         handler.post {
+            setSystemCursorHidden(isViewLocked)
             cursorView?.visibility = if (isViewLocked) View.GONE else View.VISIBLE
             if (isViewLocked) {
                 if (lockBadge == null) {
@@ -192,8 +201,6 @@ class FloatingOverlayService : Service() {
     private fun handleKeyDown(keyName: String) {
         val nodes = ActiveGameState.cachedNodes
         if (nodes.any { it.kind == "VIEW" && keysMatch(it.label, keyName) }) { toggleMouseLock(); return }
-
-        // Unlocked mode: Left click taps directly via ADB at our Nexus Cursor position
         if (!isViewLocked && keyName == "Mouse-L") { InputInjector.injectTap(cursorX, cursorY); return }
 
         val macro = nodes.firstOrNull { it.kind == "MACRO" && keysMatch(it.label, keyName) }
@@ -204,33 +211,25 @@ class FloatingOverlayService : Service() {
                     InputInjector.injectTap(macro.x + 67f, macro.y + 67f)
                     Thread.sleep(macro.macroDelayMs.toLong())
                 }
-                resumeJoystickAfterTap()
             }
             return
         }
 
         val m = nodes.firstOrNull { it.kind != "JOYSTICK" && keysMatch(it.label, keyName) } ?: return
-        if (m.resetView) releaseViewFinger()
-        if (m.resetJoy && joyFingerDown) { InputInjector.injectMotion("UP", joyLastX, joyLastY); joyFingerDown = false }
         if (m.switchMouse) toggleMouseLock()
-
         val cx = m.x + 67f; val cy = m.y + 67f
         when {
-            m.kind == "SWIPE" -> { InputInjector.injectSwipe(cx, cy, m.endX + 36f, m.endY + 36f, m.swipeSpeed); resumeJoystickAfterTap() }
-            m.touchMode == "Crazy Tap" -> macroExec.execute {
-                repeat(3) { InputInjector.injectTap(cx, cy); Thread.sleep(m.tapInterval.toLong().coerceAtLeast(20L)) }
-                resumeJoystickAfterTap()
-            }
-            else -> { InputInjector.injectTap(cx, cy); resumeJoystickAfterTap() }
+            m.kind == "SWIPE" -> InputInjector.injectSwipe(cx, cy, m.endX + 36f, m.endY + 36f, m.swipeSpeed)
+            m.touchMode == "Crazy Tap" -> macroExec.execute { repeat(3) { InputInjector.injectTap(cx, cy); Thread.sleep(m.tapInterval.toLong().coerceAtLeast(25L)) } }
+            else -> InputInjector.injectTap(cx, cy)
         }
     }
 
     private fun hideAllOverlays() {
-        isOverlayVisible = false; isViewLocked = false; heldKeys.clear(); releaseViewFinger()
-        if (joyFingerDown) { InputInjector.injectMotion("UP", joyLastX, joyLastY); joyFingerDown = false }
+        isOverlayVisible = false; isViewLocked = false; heldKeys.clear()
         ActiveGameState.isRunning = false; NexusAdbManager.getInstance(this).stopKeyListener()
-        listOf(edgeTab, sidebarView, popupView, editorOverlay, crosshairView, cursorView, lockBadge, fpsView, timerView, lockView).forEach { it?.let { v -> runCatching { wm.removeView(v) } } }
-        edgeTab = null; sidebarView = null; popupView = null; editorOverlay = null; crosshairView = null; cursorView = null; lockBadge = null; fpsView = null; timerView = null; lockView = null
+        listOf(edgeTab, sidebarView, popupView, editorOverlay, crosshairView, cursorView, cursorHider, lockBadge, fpsView, timerView, lockView).forEach { it?.let { v -> runCatching { wm.removeView(v) } } }
+        edgeTab = null; sidebarView = null; popupView = null; editorOverlay = null; crosshairView = null; cursorView = null; cursorHider = null; lockBadge = null; fpsView = null; timerView = null; lockView = null
         startForegroundNotif("Nexus Engine Standby • Launch any added game")
     }
 
@@ -361,5 +360,5 @@ class FloatingOverlayService : Service() {
         if (isFps) fpsView = tv else { timerSec = 0; timerView = tv }; wm.addView(tv, p)
     }
 
-    override fun onDestroy() { super.onDestroy(); handler.removeCallbacks(watchRunnable); hideAllOverlays() }
+    override fun onDestroy() { super.onDestroy(); handler.removeCallbacks(watchRunnable); handler.removeCallbacks(joyLoop); hideAllOverlays() }
 }
