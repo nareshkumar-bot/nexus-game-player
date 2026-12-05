@@ -65,19 +65,14 @@ class NexusAdbManager private constructor(private val appCtx: Context) : AbsAdbC
 
     fun connectAndOpenShell(port: Int): Boolean = runCatching {
         if (!isConnected) connect("127.0.0.1", port)
-        if (isConnected) {
-            shellStream = openStream("shell:")
-            true
-        } else false
+        if (isConnected) { shellStream = openStream("shell:"); true } else false
     }.getOrDefault(false)
 
     @Synchronized
     fun execShell(cmd: String) {
         if (!isConnected) return
         runCatching {
-            if (shellStream == null || shellStream!!.isClosed) {
-                shellStream = openStream("shell:")
-            }
+            if (shellStream == null || shellStream!!.isClosed) shellStream = openStream("shell:")
             shellStream?.openOutputStream()?.apply {
                 write("$cmd\n".toByteArray())
                 flush()
@@ -85,7 +80,11 @@ class NexusAdbManager private constructor(private val appCtx: Context) : AbsAdbC
         }
     }
 
-    fun startKeyListener(onKeyDown: (String) -> Unit) {
+    fun startInputListener(
+        onKey: (key: String, isDown: Boolean) -> Unit,
+        onMouseMove: (dx: Int, dy: Int) -> Unit,
+        onMouseWheel: (delta: Int) -> Unit
+    ) {
         stopKeyListener()
         if (!isConnected) return
         readingKeys = true
@@ -94,13 +93,15 @@ class NexusAdbManager private constructor(private val appCtx: Context) : AbsAdbC
                 val stream = openStream("shell:getevent -l")
                 keyStream = stream
                 val reader = BufferedReader(InputStreamReader(stream.openInputStream()))
+                var accX = 0; var accY = 0
                 while (readingKeys) {
                     val line = reader.readLine() ?: break
-                    if (line.contains("EV_KEY") && line.contains("DOWN")) {
-                        val token = line.trim().split(Regex("\\s+")).firstOrNull {
-                            it.startsWith("KEY_") || it.startsWith("BTN_")
-                        } ?: continue
-                        val mapped = when (token) {
+                    val parts = line.trim().split(Regex("\\s+"))
+                    if (parts.size < 4) continue
+                    val type = parts[1]; val code = parts[2]; val value = parts[3]
+
+                    if (type == "EV_KEY" && (value == "DOWN" || value == "UP")) {
+                        val mapped = when (code) {
                             "BTN_LEFT" -> "Mouse-L"
                             "BTN_RIGHT" -> "Mouse-R"
                             "BTN_MIDDLE" -> "Mouse-M"
@@ -108,9 +109,19 @@ class NexusAdbManager private constructor(private val appCtx: Context) : AbsAdbC
                             "KEY_LEFTCTRL" -> "L-Ctrl"
                             "KEY_RIGHTALT" -> "R-Alt"
                             "KEY_LEFTALT" -> "L-Alt"
-                            else -> token.removePrefix("KEY_")
+                            else -> code.removePrefix("KEY_")
                         }
-                        onKeyDown(mapped)
+                        onKey(mapped, value == "DOWN")
+                    } else if (type == "EV_REL") {
+                        val delta = runCatching { java.lang.Long.parseLong(value, 16).toInt() }.getOrDefault(0)
+                        when (code) {
+                            "REL_X" -> accX += delta
+                            "REL_Y" -> accY += delta
+                            "REL_WHEEL" -> if (delta != 0) onMouseWheel(delta)
+                        }
+                    } else if (type == "EV_SYN" && (accX != 0 || accY != 0)) {
+                        onMouseMove(accX, accY)
+                        accX = 0; accY = 0
                     }
                 }
             }

@@ -17,6 +17,8 @@ import android.widget.*
 import com.nexus.gameplayer.adb.InputInjector
 import com.nexus.gameplayer.adb.NexusAdbManager
 import com.nexus.gameplayer.data.GameStorage
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
 import kotlin.math.abs
 
 class FloatingOverlayService : Service() {
@@ -32,10 +34,35 @@ class FloatingOverlayService : Service() {
     private var gameName = ""
     private var gamePkg = ""
     private var isOverlayVisible = false
+    private var isViewLocked = false
     private var chStyle = 0
     private var chColor = Color.parseColor("#00D2FF")
     private val handler = Handler(Looper.getMainLooper())
+    private val macroExec = Executors.newCachedThreadPool()
+    private val heldKeys = ConcurrentHashMap.newKeySet<String>()
     private var timerSec = 0
+
+    private val joyLoop = object : Runnable {
+        override fun run() {
+            if (isOverlayVisible && editorOverlay == null && heldKeys.isNotEmpty()) {
+                val joy = ActiveGameState.cachedNodes.firstOrNull { it.kind == "JOYSTICK" }
+                if (joy != null) {
+                    var dx = 0f; var dy = 0f
+                    val dist = (joy.radius * 0.65f).coerceIn(70f, 180f)
+                    if (heldKeys.contains(joy.keyUp)) dy -= dist
+                    if (heldKeys.contains(joy.keyDown)) dy += dist
+                    if (heldKeys.contains(joy.keyLeft)) dx -= dist
+                    if (heldKeys.contains(joy.keyRight)) dx += dist
+                    if (dx != 0f || dy != 0f) {
+                        val cx = joy.x + (joy.radius / 2f) + 30f
+                        val cy = joy.y + (joy.radius / 2f) + 30f
+                        InputInjector.injectSwipe(cx, cy, cx + dx, cy + dy, 130)
+                    }
+                }
+            }
+            handler.postDelayed(this, 135L)
+        }
+    }
 
     private val watchRunnable = object : Runnable {
         override fun run() {
@@ -52,9 +79,7 @@ class FloatingOverlayService : Service() {
                     top.contains("permission") || top.contains("honeyboard") ||
                     top.contains("inputmethod") || top.contains("gboard") ||
                     top.contains("gamehome") || top.contains("gametools")
-                if (!ignored) {
-                    hideAllOverlays()
-                }
+                if (!ignored) hideAllOverlays()
             }
 
             if (timerView != null) {
@@ -74,21 +99,16 @@ class FloatingOverlayService : Service() {
 
         val reqPkg = intent?.getStringExtra("GAME_PKG")
         val reqName = intent?.getStringExtra("GAME_NAME")
-        if (!reqPkg.isNullOrBlank() && !reqName.isNullOrBlank()) {
-            activateForGame(reqName, reqPkg)
-        }
+        if (!reqPkg.isNullOrBlank() && !reqName.isNullOrBlank()) activateForGame(reqName, reqPkg)
 
-        handler.removeCallbacks(watchRunnable)
-        handler.postDelayed(watchRunnable, 1000L)
+        handler.removeCallbacks(watchRunnable); handler.postDelayed(watchRunnable, 1000L)
+        handler.removeCallbacks(joyLoop); handler.postDelayed(joyLoop, 135L)
         return START_STICKY
     }
 
     private fun activateForGame(name: String, pkg: String) {
         hideAllOverlays()
-        gameName = name
-        gamePkg = pkg
-        isOverlayVisible = true
-
+        gameName = name; gamePkg = pkg; isOverlayVisible = true; isViewLocked = false
         ActiveGameState.currentPkg = gamePkg
         ActiveGameState.cachedNodes = OverlayPrefs.loadNodes(this, gamePkg)
         ActiveGameState.isRunning = true
@@ -96,13 +116,69 @@ class FloatingOverlayService : Service() {
         startForegroundNotif("Playing $gameName • Tap edge tab for tools")
         showEdgeTab()
 
-        NexusAdbManager.getInstance(this).startKeyListener { keyName ->
-            if (editorOverlay == null) triggerMappedKey(keyName)
+        NexusAdbManager.getInstance(this).startInputListener(
+            onKey = { key, isDown ->
+                if (editorOverlay != null) return@startInputListener
+                if (isDown) heldKeys.add(key) else heldKeys.remove(key)
+                if (isDown) handleKeyDown(key)
+            },
+            onMouseMove = { dx, dy ->
+                if (editorOverlay != null) return@startInputListener
+                val nodes = ActiveGameState.cachedNodes
+                val activeLook = nodes.firstOrNull { (it.kind == "LOOK" || it.kind == "PICK") && heldKeys.contains(it.label) }
+                val target = activeLook ?: if (isViewLocked) nodes.firstOrNull { it.kind == "VIEW" } else null
+                if (target != null) {
+                    val scaleX = target.sensX / 150f
+                    val scaleY = target.sensY / 150f
+                    val cx = target.x + 86f; val cy = target.y + 86f
+                    InputInjector.injectSwipe(cx, cy, cx + dx * scaleX, cy + dy * scaleY, 25)
+                }
+            },
+            onMouseWheel = { delta ->
+                if (editorOverlay != null) return@startInputListener
+                val sc = ActiveGameState.cachedNodes.firstOrNull { it.kind == "SCROLL" } ?: return@startInputListener
+                val cx = sc.x + 86f; val cy = sc.y + 86f
+                val dist = if (delta > 0) -140f else 140f
+                InputInjector.injectSwipe(cx, cy, cx, cy + dist, 80)
+            }
+        )
+    }
+
+    private fun handleKeyDown(keyName: String) {
+        val nodes = ActiveGameState.cachedNodes
+        val viewNode = nodes.firstOrNull { it.kind == "VIEW" && it.label.equals(keyName, true) }
+        if (viewNode != null) {
+            isViewLocked = !isViewLocked
+            handler.post { Toast.makeText(this, if (isViewLocked) "Aim Lock ON" else "Aim Lock OFF", Toast.LENGTH_SHORT).show() }
+            return
+        }
+        val macro = nodes.firstOrNull { it.kind == "MACRO" && it.label.equals(keyName, true) }
+        if (macro != null) {
+            macroExec.execute {
+                val cx = macro.x + 86f; val cy = macro.y + 86f
+                repeat(macro.macroRepeat) {
+                    if (macro.macroTermKey != "Empty" && heldKeys.contains(macro.macroTermKey)) return@execute
+                    InputInjector.injectTap(cx, cy)
+                    Thread.sleep(macro.macroDelayMs.toLong())
+                }
+            }
+            return
+        }
+        val m = nodes.firstOrNull { it.kind != "JOYSTICK" && it.label.equals(keyName, true) } ?: return
+        val cx = m.x + 86f; val cy = m.y + 86f
+        if (m.kind == "SWIPE") {
+            InputInjector.injectSwipe(cx, cy, cx + 140f, cy, 100)
+        } else if (m.touchMode == "Crazy Tap") {
+            macroExec.execute {
+                repeat(3) { InputInjector.injectTap(cx, cy); Thread.sleep(m.tapInterval.toLong().coerceAtLeast(20L)) }
+            }
+        } else {
+            InputInjector.injectTap(cx, cy)
         }
     }
 
     private fun hideAllOverlays() {
-        isOverlayVisible = false
+        isOverlayVisible = false; isViewLocked = false; heldKeys.clear()
         ActiveGameState.isRunning = false
         NexusAdbManager.getInstance(this).stopKeyListener()
         listOf(edgeTab, sidebarView, popupView, editorOverlay, crosshairView, fpsView, timerView, lockView).forEach {
@@ -111,27 +187,6 @@ class FloatingOverlayService : Service() {
         edgeTab = null; sidebarView = null; popupView = null; editorOverlay = null
         crosshairView = null; fpsView = null; timerView = null; lockView = null
         startForegroundNotif("Nexus Engine Standby • Launch any added game")
-    }
-
-    private fun triggerMappedKey(keyName: String) {
-        val nodes = ActiveGameState.cachedNodes
-        if (nodes.isEmpty()) return
-
-        val joy = nodes.firstOrNull { it.kind == "JOYSTICK" || it.label.equals("WASD", true) }
-        if (joy != null && keyName in listOf("W", "A", "S", "D")) {
-            val cx = joy.x + 95f; val cy = joy.y + 85f; val d = 110f
-            val (tx, ty) = when (keyName) {
-                "W" -> cx to (cy - d); "S" -> cx to (cy + d)
-                "A" -> (cx - d) to cy; else -> (cx + d) to cy
-            }
-            InputInjector.injectSwipe(cx, cy, tx, ty, 120)
-            return
-        }
-
-        val m = nodes.firstOrNull { it.label.equals(keyName, true) } ?: return
-        val cx = m.x + 95f; val cy = m.y + 85f
-        InputInjector.injectTap(cx, cy)
-        if (m.touchMode == "Crazy Tap") InputInjector.injectTap(cx, cy)
     }
 
     private fun getForegroundPackage(): String? = try {
@@ -316,6 +371,7 @@ class FloatingOverlayService : Service() {
     override fun onDestroy() {
         super.onDestroy()
         handler.removeCallbacks(watchRunnable)
+        handler.removeCallbacks(joyLoop)
         hideAllOverlays()
     }
 }

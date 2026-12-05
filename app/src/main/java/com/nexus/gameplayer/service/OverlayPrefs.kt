@@ -1,17 +1,43 @@
 package com.nexus.gameplayer.service
 
 import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
 
 data class KeyNode(
-    var label: String,
-    var x: Float,
-    var y: Float,
+    var label: String = "Empty",
+    var x: Float = 400f,
+    var y: Float = 300f,
     var kind: String = "TOUCH",
     var touchMode: String = "Press",
-    var sensX: Int = 300,
-    var sensY: Int = 300,
+    var tapDuration: Int = 50,
+    var tapInterval: Int = 50,
     var resetView: Boolean = false,
-    var resetJoy: Boolean = false
+    var resetJoy: Boolean = false,
+    var switchMouse: Boolean = false,
+    // Joystick
+    var radius: Int = 180,
+    var stopOpposite: Boolean = true,
+    var keyUp: String = "W",
+    var keyDown: String = "S",
+    var keyLeft: String = "A",
+    var keyRight: String = "D",
+    // FPS View / Free Look / Mouse Pick
+    var sensX: Int = 320,
+    var sensY: Int = 320,
+    var resetViewKey: String = "Empty",
+    var mousePosMode: String = "Center",
+    var preventFreeze: Boolean = true,
+    var premiumSens: Boolean = true,
+    var releaseDelay: Int = 0,
+    var pressDelay: Int = 15,
+    var resetOnEdge: Boolean = false,
+    // Macro
+    var macroName: String = "Macro",
+    var macroTermKey: String = "Empty",
+    var macroType: String = "Key Down",
+    var macroDelayMs: Int = 80,
+    var macroRepeat: Int = 3
 )
 
 object OverlayPrefs {
@@ -32,38 +58,73 @@ object OverlayPrefs {
     }
 
     fun saveNodes(ctx: Context, pkg: String, nodes: List<KeyNode>) {
-        val raw = nodes.joinToString(";;") {
-            "${it.label}|${it.x}|${it.y}|${it.kind}|${it.touchMode}|${it.sensX}|${it.sensY}|${it.resetView}|${it.resetJoy}"
+        val arr = JSONArray()
+        nodes.forEach { n ->
+            arr.put(JSONObject().apply {
+                put("label", n.label); put("x", n.x.toDouble()); put("y", n.y.toDouble())
+                put("kind", n.kind); put("touchMode", n.touchMode)
+                put("tapDuration", n.tapDuration); put("tapInterval", n.tapInterval)
+                put("resetView", n.resetView); put("resetJoy", n.resetJoy); put("switchMouse", n.switchMouse)
+                put("radius", n.radius); put("stopOpposite", n.stopOpposite)
+                put("keyUp", n.keyUp); put("keyDown", n.keyDown); put("keyLeft", n.keyLeft); put("keyRight", n.keyRight)
+                put("sensX", n.sensX); put("sensY", n.sensY); put("resetViewKey", n.resetViewKey)
+                put("mousePosMode", n.mousePosMode); put("preventFreeze", n.preventFreeze)
+                put("premiumSens", n.premiumSens); put("releaseDelay", n.releaseDelay)
+                put("pressDelay", n.pressDelay); put("resetOnEdge", n.resetOnEdge)
+                put("macroName", n.macroName); put("macroTermKey", n.macroTermKey)
+                put("macroType", n.macroType); put("macroDelayMs", n.macroDelayMs); put("macroRepeat", n.macroRepeat)
+            })
         }
-        ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putString("map_$pkg", raw).apply()
+        ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putString("json_map_$pkg", arr.toString()).apply()
     }
 
     fun loadNodes(ctx: Context, pkg: String): MutableList<KeyNode> {
-        val raw = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getString("map_$pkg", "") ?: ""
+        val raw = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getString("json_map_$pkg", "") ?: ""
         if (raw.isBlank()) {
             return mutableListOf(
-                KeyNode("WASD", 160f, 520f, "JOYSTICK"),
-                KeyNode("VIEW", 520f, 320f, "VIEW", "Press", 300, 300),
-                KeyNode("Mouse-L", 760f, 500f, "TOUCH"),
-                KeyNode("Space", 760f, 340f, "TOUCH"),
-                KeyNode("R", 600f, 340f, "TOUCH")
+                KeyNode("WASD", 140f, 480f, "JOYSTICK", radius = 190),
+                KeyNode("R-Ctrl", 520f, 300f, "VIEW", sensX = 350, sensY = 350),
+                KeyNode("Mouse-L", 780f, 480f, "TOUCH"),
+                KeyNode("Space", 780f, 320f, "TOUCH")
             )
         }
-        return raw.split(";;").mapNotNull { entry ->
-            val p = entry.split("|")
-            if (p.size >= 3) {
+        return runCatching {
+            val arr = JSONArray(raw)
+            MutableList(arr.length()) { i ->
+                val o = arr.getJSONObject(i)
                 KeyNode(
-                    label = p[0],
-                    x = p[1].toFloatOrNull() ?: 200f,
-                    y = p[2].toFloatOrNull() ?: 200f,
-                    kind = p.getOrNull(3) ?: "TOUCH",
-                    touchMode = p.getOrNull(4) ?: "Press",
-                    sensX = p.getOrNull(5)?.toIntOrNull() ?: 300,
-                    sensY = p.getOrNull(6)?.toIntOrNull() ?: 300,
-                    resetView = p.getOrNull(7)?.toBoolean() ?: false,
-                    resetJoy = p.getOrNull(8)?.toBoolean() ?: false
+                    label = o.optString("label", "Empty"),
+                    x = o.optDouble("x", 300.0).toFloat(),
+                    y = o.optDouble("y", 300.0).toFloat(),
+                    kind = o.optString("kind", "TOUCH"),
+                    touchMode = o.optString("touchMode", "Press"),
+                    tapDuration = o.optInt("tapDuration", 50),
+                    tapInterval = o.optInt("tapInterval", 50),
+                    resetView = o.optBoolean("resetView", false),
+                    resetJoy = o.optBoolean("resetJoy", false),
+                    switchMouse = o.optBoolean("switchMouse", false),
+                    radius = o.optInt("radius", 180),
+                    stopOpposite = o.optBoolean("stopOpposite", true),
+                    keyUp = o.optString("keyUp", "W"),
+                    keyDown = o.optString("keyDown", "S"),
+                    keyLeft = o.optString("keyLeft", "A"),
+                    keyRight = o.optString("keyRight", "D"),
+                    sensX = o.optInt("sensX", 320),
+                    sensY = o.optInt("sensY", 320),
+                    resetViewKey = o.optString("resetViewKey", "Empty"),
+                    mousePosMode = o.optString("mousePosMode", "Center"),
+                    preventFreeze = o.optBoolean("preventFreeze", true),
+                    premiumSens = o.optBoolean("premiumSens", true),
+                    releaseDelay = o.optInt("releaseDelay", 0),
+                    pressDelay = o.optInt("pressDelay", 15),
+                    resetOnEdge = o.optBoolean("resetOnEdge", false),
+                    macroName = o.optString("macroName", "Macro"),
+                    macroTermKey = o.optString("macroTermKey", "Empty"),
+                    macroType = o.optString("macroType", "Key Down"),
+                    macroDelayMs = o.optInt("macroDelayMs", 80),
+                    macroRepeat = o.optInt("macroRepeat", 3)
                 )
-            } else null
-        }.toMutableList()
+            }
+        }.getOrDefault(mutableListOf())
     }
 }
