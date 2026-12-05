@@ -15,14 +15,15 @@ data class KeyNode(
     var resetView: Boolean = false,
     var resetJoy: Boolean = false,
     var switchMouse: Boolean = false,
-    // Joystick
+    var endX: Float = 560f,
+    var endY: Float = 300f,
+    var swipeSpeed: Int = 120,
     var radius: Int = 180,
     var stopOpposite: Boolean = true,
     var keyUp: String = "W",
     var keyDown: String = "S",
     var keyLeft: String = "A",
     var keyRight: String = "D",
-    // FPS View / Free Look / Mouse Pick
     var sensX: Int = 320,
     var sensY: Int = 320,
     var resetViewKey: String = "Empty",
@@ -32,7 +33,6 @@ data class KeyNode(
     var releaseDelay: Int = 0,
     var pressDelay: Int = 15,
     var resetOnEdge: Boolean = false,
-    // Macro
     var macroName: String = "Macro",
     var macroTermKey: String = "Empty",
     var macroType: String = "Key Down",
@@ -42,20 +42,10 @@ data class KeyNode(
 
 object OverlayPrefs {
     private const val PREF = "nexus_overlay_prefs"
-
-    fun getEdge(ctx: Context): String =
-        ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getString("edge_pos", "LEFT") ?: "LEFT"
-
-    fun setEdge(ctx: Context, edge: String) {
-        ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putString("edge_pos", edge).apply()
-    }
-
-    fun getRecoil(ctx: Context): Int =
-        ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getInt("recoil_val", 0)
-
-    fun setRecoil(ctx: Context, value: Int) {
-        ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putInt("recoil_val", value).apply()
-    }
+    fun getEdge(ctx: Context) = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getString("edge_pos", "LEFT") ?: "LEFT"
+    fun setEdge(ctx: Context, edge: String) = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putString("edge_pos", edge).apply()
+    fun getRecoil(ctx: Context) = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getInt("recoil_val", 0)
+    fun setRecoil(ctx: Context, v: Int) = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putInt("recoil_val", v).apply()
 
     fun saveNodes(ctx: Context, pkg: String, nodes: List<KeyNode>) {
         val arr = JSONArray()
@@ -65,6 +55,7 @@ object OverlayPrefs {
                 put("kind", n.kind); put("touchMode", n.touchMode)
                 put("tapDuration", n.tapDuration); put("tapInterval", n.tapInterval)
                 put("resetView", n.resetView); put("resetJoy", n.resetJoy); put("switchMouse", n.switchMouse)
+                put("endX", n.endX.toDouble()); put("endY", n.endY.toDouble()); put("swipeSpeed", n.swipeSpeed)
                 put("radius", n.radius); put("stopOpposite", n.stopOpposite)
                 put("keyUp", n.keyUp); put("keyDown", n.keyDown); put("keyLeft", n.keyLeft); put("keyRight", n.keyRight)
                 put("sensX", n.sensX); put("sensY", n.sensY); put("resetViewKey", n.resetViewKey)
@@ -85,7 +76,7 @@ object OverlayPrefs {
                 KeyNode("WASD", 140f, 480f, "JOYSTICK", radius = 190),
                 KeyNode("R-Ctrl", 520f, 300f, "VIEW", sensX = 350, sensY = 350),
                 KeyNode("Mouse-L", 780f, 480f, "TOUCH"),
-                KeyNode("Space", 780f, 320f, "TOUCH")
+                KeyNode("SPACE", 780f, 320f, "TOUCH")
             )
         }
         return runCatching {
@@ -93,36 +84,19 @@ object OverlayPrefs {
             MutableList(arr.length()) { i ->
                 val o = arr.getJSONObject(i)
                 KeyNode(
-                    label = o.optString("label", "Empty"),
-                    x = o.optDouble("x", 300.0).toFloat(),
-                    y = o.optDouble("y", 300.0).toFloat(),
-                    kind = o.optString("kind", "TOUCH"),
-                    touchMode = o.optString("touchMode", "Press"),
-                    tapDuration = o.optInt("tapDuration", 50),
-                    tapInterval = o.optInt("tapInterval", 50),
-                    resetView = o.optBoolean("resetView", false),
-                    resetJoy = o.optBoolean("resetJoy", false),
-                    switchMouse = o.optBoolean("switchMouse", false),
-                    radius = o.optInt("radius", 180),
-                    stopOpposite = o.optBoolean("stopOpposite", true),
-                    keyUp = o.optString("keyUp", "W"),
-                    keyDown = o.optString("keyDown", "S"),
-                    keyLeft = o.optString("keyLeft", "A"),
-                    keyRight = o.optString("keyRight", "D"),
-                    sensX = o.optInt("sensX", 320),
-                    sensY = o.optInt("sensY", 320),
-                    resetViewKey = o.optString("resetViewKey", "Empty"),
-                    mousePosMode = o.optString("mousePosMode", "Center"),
-                    preventFreeze = o.optBoolean("preventFreeze", true),
-                    premiumSens = o.optBoolean("premiumSens", true),
-                    releaseDelay = o.optInt("releaseDelay", 0),
-                    pressDelay = o.optInt("pressDelay", 15),
-                    resetOnEdge = o.optBoolean("resetOnEdge", false),
-                    macroName = o.optString("macroName", "Macro"),
-                    macroTermKey = o.optString("macroTermKey", "Empty"),
-                    macroType = o.optString("macroType", "Key Down"),
-                    macroDelayMs = o.optInt("macroDelayMs", 80),
-                    macroRepeat = o.optInt("macroRepeat", 3)
+                    label = o.optString("label", "Empty"), x = o.optDouble("x", 300.0).toFloat(), y = o.optDouble("y", 300.0).toFloat(),
+                    kind = o.optString("kind", "TOUCH"), touchMode = o.optString("touchMode", "Press"),
+                    tapDuration = o.optInt("tapDuration", 50), tapInterval = o.optInt("tapInterval", 50),
+                    resetView = o.optBoolean("resetView", false), resetJoy = o.optBoolean("resetJoy", false), switchMouse = o.optBoolean("switchMouse", false),
+                    endX = o.optDouble("endX", 460.0).toFloat(), endY = o.optDouble("endY", 300.0).toFloat(), swipeSpeed = o.optInt("swipeSpeed", 120),
+                    radius = o.optInt("radius", 180), stopOpposite = o.optBoolean("stopOpposite", true),
+                    keyUp = o.optString("keyUp", "W"), keyDown = o.optString("keyDown", "S"), keyLeft = o.optString("keyLeft", "A"), keyRight = o.optString("keyRight", "D"),
+                    sensX = o.optInt("sensX", 320), sensY = o.optInt("sensY", 320), resetViewKey = o.optString("resetViewKey", "Empty"),
+                    mousePosMode = o.optString("mousePosMode", "Center"), preventFreeze = o.optBoolean("preventFreeze", true),
+                    premiumSens = o.optBoolean("premiumSens", true), releaseDelay = o.optInt("releaseDelay", 0),
+                    pressDelay = o.optInt("pressDelay", 15), resetOnEdge = o.optBoolean("resetOnEdge", false),
+                    macroName = o.optString("macroName", "Macro"), macroTermKey = o.optString("macroTermKey", "Empty"),
+                    macroType = o.optString("macroType", "Key Down"), macroDelayMs = o.optInt("macroDelayMs", 80), macroRepeat = o.optInt("macroRepeat", 3)
                 )
             }
         }.getOrDefault(mutableListOf())
