@@ -105,10 +105,17 @@ class NexusAdbManager private constructor(private val appCtx: Context) : AbsAdbC
                             "BTN_LEFT" -> "Mouse-L"
                             "BTN_RIGHT" -> "Mouse-R"
                             "BTN_MIDDLE" -> "Mouse-M"
-                            "KEY_RIGHTCTRL" -> "R-Ctrl"
-                            "KEY_LEFTCTRL" -> "L-Ctrl"
-                            "KEY_RIGHTALT" -> "R-Alt"
-                            "KEY_LEFTALT" -> "L-Alt"
+                            "KEY_RIGHTCTRL" -> "CTRL_RIGHT"
+                            "KEY_LEFTCTRL" -> "CTRL_LEFT"
+                            "KEY_RIGHTALT" -> "ALT_RIGHT"
+                            "KEY_LEFTALT" -> "ALT_LEFT"
+                            "KEY_LEFTSHIFT" -> "SHIFT_LEFT"
+                            "KEY_RIGHTSHIFT" -> "SHIFT_RIGHT"
+                            "KEY_ESC" -> "ESCAPE"
+                            "KEY_UP" -> "DPAD_UP"
+                            "KEY_DOWN" -> "DPAD_DOWN"
+                            "KEY_LEFT" -> "DPAD_LEFT"
+                            "KEY_RIGHT" -> "DPAD_RIGHT"
                             else -> code.removePrefix("KEY_")
                         }
                         onKey(mapped, value == "DOWN")
