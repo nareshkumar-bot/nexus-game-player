@@ -92,6 +92,18 @@ class NexusAdbManager private constructor(private val appCtx: Context) : AbsAdbC
         else -> "KEY_$c"
     }
 
+    private fun linuxCodeToKey(c: Int): String = when (c) {
+        272 -> "Mouse-L"; 273 -> "Mouse-R"; 274 -> "Mouse-M"
+        1 -> "ESCAPE"; 17 -> "W"; 30 -> "A"; 31 -> "S"; 32 -> "D"
+        57 -> "SPACE"; 19 -> "R"; 18 -> "E"; 16 -> "Q"; 33 -> "F"; 34 -> "G"
+        46 -> "C"; 47 -> "V"; 48 -> "B"; 49 -> "N"; 50 -> "M"; 45 -> "X"; 44 -> "Z"
+        2 -> "1"; 3 -> "2"; 4 -> "3"; 5 -> "4"; 6 -> "5"; 15 -> "TAB"
+        29 -> "CTRL_LEFT"; 97 -> "CTRL_RIGHT"; 56 -> "ALT_LEFT"; 100 -> "ALT_RIGHT"
+        42 -> "SHIFT_LEFT"; 54 -> "SHIFT_RIGHT"
+        103 -> "DPAD_UP"; 108 -> "DPAD_DOWN"; 105 -> "DPAD_LEFT"; 106 -> "DPAD_RIGHT"
+        else -> "KEY_$c"
+    }
+
     fun startInputListener(
         onKey: (key: String, isDown: Boolean) -> Unit,
         onMouseMove: (dx: Int, dy: Int) -> Unit,
