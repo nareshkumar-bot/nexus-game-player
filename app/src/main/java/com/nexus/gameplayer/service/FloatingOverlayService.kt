@@ -5,8 +5,7 @@ import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.content.Intent
-import android.graphics.Color
-import android.graphics.PixelFormat
+import android.graphics.*
 import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.IBinder
@@ -28,6 +27,8 @@ class FloatingOverlayService : Service() {
     private var popupView: View? = null
     private var editorOverlay: FrameLayout? = null
     private var crosshairView: CrosshairView? = null
+    private var cursorView: View? = null
+    private var cursorParams: WindowManager.LayoutParams? = null
     private var lockBadge: TextView? = null
     private var fpsView: TextView? = null
     private var timerView: TextView? = null
@@ -40,6 +41,7 @@ class FloatingOverlayService : Service() {
     private var joyLastX = 0f; private var joyLastY = 0f
     private var viewFingerDown = false
     private var viewCurX = 0f; private var viewCurY = 0f
+    private var cursorX = 500f; private var cursorY = 300f
     private var chStyle = 0
     private var chColor = Color.parseColor("#00D2FF")
     private val handler = Handler(Looper.getMainLooper())
@@ -76,6 +78,23 @@ class FloatingOverlayService : Service() {
         return START_STICKY
     }
 
+    private fun showNexusCursor() {
+        if (cursorView != null) return
+        val dm = resources.displayMetrics
+        cursorX = dm.widthPixels / 2f; cursorY = dm.heightPixels / 2f
+        val cv = object : View(this) {
+            private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#00D2FF"); style = Paint.Style.FILL }
+            private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; style = Paint.Style.STROKE; strokeWidth = 3f }
+            private val path = Path().apply { moveTo(4f, 4f); lineTo(4f, 44f); lineTo(16f, 34f); lineTo(26f, 48f); lineTo(33f, 44f); lineTo(23f, 30f); lineTo(38f, 30f); close() }
+            override fun onDraw(c: Canvas) { c.drawPath(path, fill); c.drawPath(path, stroke) }
+        }
+        val p = WindowManager.LayoutParams(
+            52, 56, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE, PixelFormat.TRANSLUCENT
+        ).apply { gravity = Gravity.TOP or Gravity.START; x = cursorX.toInt(); y = cursorY.toInt() }
+        cursorView = cv; cursorParams = p; wm.addView(cv, p)
+    }
+
     private fun keysMatch(saved: String, incoming: String): Boolean {
         if (saved.equals(incoming, true)) return true
         if ((saved.equals("R-Ctrl", true) && incoming == "CTRL_RIGHT") ||
@@ -104,10 +123,7 @@ class FloatingOverlayService : Service() {
     }
 
     private fun resumeJoystickAfterTap() {
-        if (joyFingerDown) {
-            joyFingerDown = false
-            handler.postDelayed({ updateJoystickState() }, 45L)
-        }
+        if (joyFingerDown) { joyFingerDown = false; handler.postDelayed({ updateJoystickState() }, 45L) }
     }
 
     private fun releaseViewFinger() {
@@ -119,7 +135,7 @@ class FloatingOverlayService : Service() {
         gameName = name; gamePkg = pkg; isOverlayVisible = true; isViewLocked = false
         ActiveGameState.currentPkg = gamePkg; ActiveGameState.cachedNodes = OverlayPrefs.loadNodes(this, gamePkg); ActiveGameState.isRunning = true
         startForegroundNotif("Playing $gameName • Tap edge tab for tools")
-        showEdgeTab()
+        showEdgeTab(); showNexusCursor()
 
         NexusAdbManager.getInstance(this).startInputListener(
             onKey = { key, isDown ->
@@ -129,16 +145,22 @@ class FloatingOverlayService : Service() {
                 if (isDown) handleKeyDown(key)
             },
             onMouseMove = { dx, dy ->
-                if (editorOverlay != null || !isViewLocked) return@startInputListener
+                if (editorOverlay != null) return@startInputListener
                 val dm = resources.displayMetrics
-                val vNode = ActiveGameState.cachedNodes.firstOrNull { it.kind == "VIEW" } ?: return@startInputListener
-                val cx = vNode.x + 67f; val cy = vNode.y + 67f
-                if (!viewFingerDown) { viewCurX = cx; viewCurY = cy; InputInjector.injectMotion("DOWN", viewCurX, viewCurY); viewFingerDown = true }
-                viewCurX += dx * (vNode.sensX / 160f); viewCurY += dy * (vNode.sensY / 160f)
-                if (viewCurX < 60f || viewCurX > dm.widthPixels - 60f || viewCurY < 60f || viewCurY > dm.heightPixels - 60f) {
-                    releaseViewFinger(); viewCurX = cx; viewCurY = cy; InputInjector.injectMotion("DOWN", cx, cy); viewFingerDown = true
+                if (!isViewLocked) {
+                    cursorX = (cursorX + dx * 1.5f).coerceIn(0f, dm.widthPixels.toFloat())
+                    cursorY = (cursorY + dy * 1.5f).coerceIn(0f, dm.heightPixels.toFloat())
+                    handler.post { cursorParams?.let { it.x = cursorX.toInt(); it.y = cursorY.toInt(); cursorView?.let { v -> runCatching { wm.updateViewLayout(v, it) } } } }
                 } else {
-                    InputInjector.injectMotion("MOVE", viewCurX, viewCurY)
+                    val vNode = ActiveGameState.cachedNodes.firstOrNull { it.kind == "VIEW" } ?: return@startInputListener
+                    val cx = vNode.x + 67f; val cy = vNode.y + 67f
+                    if (!viewFingerDown) { viewCurX = cx; viewCurY = cy; InputInjector.injectMotion("DOWN", viewCurX, viewCurY); viewFingerDown = true }
+                    viewCurX += dx * (vNode.sensX / 150f); viewCurY += dy * (vNode.sensY / 150f)
+                    if (viewCurX < 60f || viewCurX > dm.widthPixels - 60f || viewCurY < 60f || viewCurY > dm.heightPixels - 60f) {
+                        releaseViewFinger(); viewCurX = cx; viewCurY = cy; InputInjector.injectMotion("DOWN", cx, cy); viewFingerDown = true
+                    } else {
+                        InputInjector.injectMotion("MOVE", viewCurX, viewCurY)
+                    }
                 }
             },
             onMouseWheel = { delta ->
@@ -154,6 +176,7 @@ class FloatingOverlayService : Service() {
         isViewLocked = !isViewLocked
         if (!isViewLocked) releaseViewFinger()
         handler.post {
+            cursorView?.visibility = if (isViewLocked) View.GONE else View.VISIBLE
             if (isViewLocked) {
                 if (lockBadge == null) {
                     val tv = TextView(this).apply { text = " 🎯 AIM LOCK ON "; textSize = 10f; setTextColor(Color.WHITE); setBackgroundColor(Color.parseColor("#CC7C3AED")) }
@@ -170,8 +193,8 @@ class FloatingOverlayService : Service() {
         val nodes = ActiveGameState.cachedNodes
         if (nodes.any { it.kind == "VIEW" && keysMatch(it.label, keyName) }) { toggleMouseLock(); return }
 
-        // If unlocked, let real Android mouse cursor handle Mouse-L naturally
-        if (!isViewLocked && keyName == "Mouse-L") return
+        // Unlocked mode: Left click taps directly via ADB at our Nexus Cursor position
+        if (!isViewLocked && keyName == "Mouse-L") { InputInjector.injectTap(cursorX, cursorY); return }
 
         val macro = nodes.firstOrNull { it.kind == "MACRO" && keysMatch(it.label, keyName) }
         if (macro != null) {
@@ -206,8 +229,8 @@ class FloatingOverlayService : Service() {
         isOverlayVisible = false; isViewLocked = false; heldKeys.clear(); releaseViewFinger()
         if (joyFingerDown) { InputInjector.injectMotion("UP", joyLastX, joyLastY); joyFingerDown = false }
         ActiveGameState.isRunning = false; NexusAdbManager.getInstance(this).stopKeyListener()
-        listOf(edgeTab, sidebarView, popupView, editorOverlay, crosshairView, lockBadge, fpsView, timerView, lockView).forEach { it?.let { v -> runCatching { wm.removeView(v) } } }
-        edgeTab = null; sidebarView = null; popupView = null; editorOverlay = null; crosshairView = null; lockBadge = null; fpsView = null; timerView = null; lockView = null
+        listOf(edgeTab, sidebarView, popupView, editorOverlay, crosshairView, cursorView, lockBadge, fpsView, timerView, lockView).forEach { it?.let { v -> runCatching { wm.removeView(v) } } }
+        edgeTab = null; sidebarView = null; popupView = null; editorOverlay = null; crosshairView = null; cursorView = null; lockBadge = null; fpsView = null; timerView = null; lockView = null
         startForegroundNotif("Nexus Engine Standby • Launch any added game")
     }
 

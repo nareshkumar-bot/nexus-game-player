@@ -94,14 +94,17 @@ class NexusAdbManager private constructor(private val appCtx: Context) : AbsAdbC
                 keyStream = stream
                 val reader = BufferedReader(InputStreamReader(stream.openInputStream()))
                 var accX = 0; var accY = 0
+                var lastMoveMs = 0L
                 while (readingKeys) {
                     val line = reader.readLine() ?: break
-                    val parts = line.trim().split(Regex("\\s+"))
-                    if (parts.size < 4) continue
-                    val type = parts[1]; val code = parts[2]; val value = parts[3]
-
-                    if (type == "EV_KEY" && (value == "DOWN" || value == "UP")) {
-                        val mapped = when (code) {
+                    if (line.contains("EV_KEY")) {
+                        val isDown = line.contains("DOWN") || line.endsWith("00000001")
+                        val isUp = line.contains("UP") || line.endsWith("00000000")
+                        if (!isDown && !isUp) continue
+                        val token = line.trim().split(Regex("\\s+")).firstOrNull {
+                            it.startsWith("KEY_") || it.startsWith("BTN_")
+                        } ?: continue
+                        val mapped = when (token) {
                             "BTN_LEFT" -> "Mouse-L"
                             "BTN_RIGHT" -> "Mouse-R"
                             "BTN_MIDDLE" -> "Mouse-M"
@@ -116,19 +119,23 @@ class NexusAdbManager private constructor(private val appCtx: Context) : AbsAdbC
                             "KEY_DOWN" -> "DPAD_DOWN"
                             "KEY_LEFT" -> "DPAD_LEFT"
                             "KEY_RIGHT" -> "DPAD_RIGHT"
-                            else -> code.removePrefix("KEY_")
+                            else -> token.removePrefix("KEY_")
                         }
-                        onKey(mapped, value == "DOWN")
-                    } else if (type == "EV_REL") {
-                        val delta = runCatching { java.lang.Long.parseLong(value, 16).toInt() }.getOrDefault(0)
-                        when (code) {
-                            "REL_X" -> accX += delta
-                            "REL_Y" -> accY += delta
-                            "REL_WHEEL" -> if (delta != 0) onMouseWheel(delta)
+                        onKey(mapped, isDown)
+                    } else if (line.contains("EV_REL")) {
+                        val tokens = line.trim().split(Regex("\\s+"))
+                        val hex = tokens.lastOrNull() ?: continue
+                        val delta = runCatching { java.lang.Long.parseLong(hex, 16).toInt() }.getOrDefault(0)
+                        when {
+                            line.contains("REL_X") -> accX += delta
+                            line.contains("REL_Y") -> accY += delta
+                            line.contains("REL_WHEEL") && delta != 0 -> onMouseWheel(delta)
                         }
-                    } else if (type == "EV_SYN" && (accX != 0 || accY != 0)) {
-                        onMouseMove(accX, accY)
-                        accX = 0; accY = 0
+                        val now = System.currentTimeMillis()
+                        if ((accX != 0 || accY != 0) && now - lastMoveMs >= 25L) {
+                            onMouseMove(accX, accY)
+                            accX = 0; accY = 0; lastMoveMs = now
+                        }
                     }
                 }
             }
