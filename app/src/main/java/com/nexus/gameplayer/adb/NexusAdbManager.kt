@@ -103,17 +103,56 @@ class NexusAdbManager private constructor(private val appCtx: Context) : AbsAdbC
         val binPath = "${appCtx.applicationInfo.nativeLibraryDir}/libnexus_grab.so"
         Executors.newSingleThreadExecutor().execute {
             runCatching {
-                val stream = openStream("shell:pkill -f '[n]exus_grab' 2>/dev/null; rm -f /data/local/tmp/nexus_grab; cp $binPath /data/local/tmp/nexus_grab 2>/dev/null && chmod 755 /data/local/tmp/nexus_grab && exec /data/local/tmp/nexus_grab || exec getevent -l")
+                val cmd = "shell:pkill -f '[n]exus_grab' 2>/dev/null; rm -f /data/local/tmp/nexus_grab; " +
+                    "if [ -f $binPath ]; then cp $binPath /data/local/tmp/nexus_grab && chmod 755 /data/local/tmp/nexus_grab && exec /data/local/tmp/nexus_grab; " +
+                    "else exec getevent -l; fi"
+                val stream = openStream(cmd)
                 keyStream = stream
                 val reader = BufferedReader(InputStreamReader(stream.openInputStream()))
+                var accX = 0
+                var accY = 0
                 while (readingKeys) {
                     val line = reader.readLine() ?: break
-                    val p = line.trim().split(" ")
+                    val p = line.trim().split(Regex("\\s+"))
                     if (p.size < 2) continue
                     when (p[0]) {
                         "K" -> if (p.size >= 3) onKey(linuxCodeToKey(p[1].toIntOrNull() ?: 0), p[2] == "1")
                         "R" -> if (p.size >= 3) onMouseMove(p[1].toIntOrNull() ?: 0, p[2].toIntOrNull() ?: 0)
                         "W" -> onMouseWheel(p[1].toIntOrNull() ?: 0)
+                        else -> {
+                            // Fallback parser for getevent -l
+                            if (p.size >= 4) {
+                                when (p[1]) {
+                                    "EV_KEY" -> {
+                                        val isDown = p[3] == "DOWN"
+                                        val isUp = p[3] == "UP"
+                                        if (isDown || isUp) {
+                                            val k = when (p[2]) {
+                                                "BTN_LEFT" -> "Mouse-L"
+                                                "BTN_RIGHT" -> "Mouse-R"
+                                                "BTN_MIDDLE" -> "Mouse-M"
+                                                else -> p[2].removePrefix("KEY_")
+                                            }
+                                            onKey(k, isDown)
+                                        }
+                                    }
+                                    "EV_REL" -> {
+                                        val v = p[3].toLongOrNull(16)?.toInt() ?: 0
+                                        when (p[2]) {
+                                            "REL_X" -> accX += v
+                                            "REL_Y" -> accY += v
+                                            "REL_WHEEL" -> if (v != 0) onMouseWheel(v)
+                                        }
+                                    }
+                                    "EV_SYN" -> {
+                                        if (accX != 0 || accY != 0) {
+                                            onMouseMove(accX, accY)
+                                            accX = 0; accY = 0
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -124,7 +163,11 @@ class NexusAdbManager private constructor(private val appCtx: Context) : AbsAdbC
         readingKeys = false
         runCatching { keyStream?.close() }
         keyStream = null
-        if (isConnected) runCatching { openStream("shell:pkill -f '[n]exus_grab' 2>/dev/null").close() }
+        if (isConnected) {
+            Executors.newSingleThreadExecutor().execute {
+                runCatching { openStream("shell:pkill -f '[n]exus_grab' 2>/dev/null").close() }
+            }
+        }
     }
 
     companion object {
