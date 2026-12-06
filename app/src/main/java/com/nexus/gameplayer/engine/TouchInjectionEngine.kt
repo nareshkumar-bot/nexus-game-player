@@ -10,7 +10,8 @@ class TouchInjectionEngine {
     private val logs = ConcurrentLinkedDeque<String>()
 
     fun logEvent(msg: String) {
-        val entry = "[${System.currentTimeMillis() \% 100000}]$msg"
+        val ts = System.currentTimeMillis() % 100000L
+        val entry = "[$ts] $msg"
         Log.d("NexusEngine", entry)
         logs.addLast(entry)
         while (logs.size > 40) logs.pollFirst()
