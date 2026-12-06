@@ -350,7 +350,25 @@ class FloatingOverlayService : Service() {
         if (editorOverlay != null) return
         val editor = KeymapEditorBuilder.build(this, gamePkg) { editorOverlay?.let { runCatching { wm.removeView(it) } }; editorOverlay = null; ActiveGameState.cachedNodes = OverlayPrefs.loadNodes(this, gamePkg) }
         editorOverlay = editor
-        wm.addView(editor, WindowManager.LayoutParams(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL, PixelFormat.TRANSLUCENT))
+        editor.fitsSystemWindows = false
+        editor.setPadding(0, 0, 0, 0)
+        val b = wm.maximumWindowMetrics.bounds
+        val p = WindowManager.LayoutParams(
+            b.width(), b.height(),
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+                WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = 0; y = 0
+            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            fitInsetsTypes = 0
+            fitInsetsSides = 0
+        }
+        wm.addView(editor, p)
     }
 
     private fun toggleBadge(isFps: Boolean) {

@@ -103,7 +103,7 @@ class NexusAdbManager private constructor(private val appCtx: Context) : AbsAdbC
         val binPath = "${appCtx.applicationInfo.nativeLibraryDir}/libnexus_grab.so"
         Executors.newSingleThreadExecutor().execute {
             runCatching {
-                val stream = openStream("shell:pkill -f '[n]exus_grab' 2>/dev/null; if [ -f $binPath ]; then cp $binPath /data/local/tmp/nexus_grab && chmod 755 /data/local/tmp/nexus_grab && exec /data/local/tmp/nexus_grab; else exec getevent -l; fi")
+                val stream = openStream("shell:pkill -f '[n]exus_grab' 2>/dev/null; rm -f /data/local/tmp/nexus_grab; cp $binPath /data/local/tmp/nexus_grab 2>/dev/null && chmod 755 /data/local/tmp/nexus_grab && exec /data/local/tmp/nexus_grab || exec getevent -l")
                 keyStream = stream
                 val reader = BufferedReader(InputStreamReader(stream.openInputStream()))
                 while (readingKeys) {
