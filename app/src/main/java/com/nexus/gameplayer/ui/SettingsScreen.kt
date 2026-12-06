@@ -31,8 +31,8 @@ fun SettingsScreen(isDarkTheme: Boolean, onToggleTheme: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     var perfMode by remember { mutableStateOf(OverlayPrefs.getPerfMode(context)) }
     var showResetConfirm by remember { mutableStateOf(false) }
-    val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
-    val totalRamGb = remember { String.format("%.1f GB", ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }.totalMem / (1024.0 * 1024.0 * 1024.0)) }
+    val amInfo = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+    val totalRamGb = remember { String.format("%.1f GB", ActivityManager.MemoryInfo().also { amInfo.getMemoryInfo(it) }.totalMem / (1024.0 * 1024.0 * 1024.0)) }
     var activationMode by remember { mutableStateOf("Wireless (Inbuilt)") }
     var edgePos by remember { mutableStateOf(OverlayPrefs.getEdge(context)) }
     var showModeDialog by remember { mutableStateOf(false) }
@@ -149,8 +149,8 @@ private fun SettingRow(title: String, value: String, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     var perfMode by remember { mutableStateOf(OverlayPrefs.getPerfMode(context)) }
     var showResetConfirm by remember { mutableStateOf(false) }
-    val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
-    val totalRamGb = remember { String.format("%.1f GB", ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }.totalMem / (1024.0 * 1024.0 * 1024.0)) }
+    val amInfo = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+    val totalRamGb = remember { String.format("%.1f GB", ActivityManager.MemoryInfo().also { amInfo.getMemoryInfo(it) }.totalMem / (1024.0 * 1024.0 * 1024.0)) }
     Row(
         modifier = Modifier.fillMaxWidth().clickable { onClick() }.padding(16.dp),
         verticalAlignment = Alignment.CenterVertically,
