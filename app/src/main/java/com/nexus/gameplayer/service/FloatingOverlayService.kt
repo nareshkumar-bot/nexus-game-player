@@ -152,6 +152,7 @@ class FloatingOverlayService : Service() {
         NexusAdbManager.getInstance(this).startInputListener(
             onKey = { key, isDown ->
                 if (editorOverlay != null) return@startInputListener
+                handler.post { fpsView?.text = " KEY: $key ${if (isDown) "DN" else "UP"} " }
                 if (isDown) { if (!heldKeys.add(key)) return@startInputListener } else { heldKeys.remove(key) }
                 if (isDown) handleKeyDown(key)
             },
