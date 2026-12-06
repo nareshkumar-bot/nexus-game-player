@@ -97,7 +97,7 @@ class NexusAdbManager private constructor(private val appCtx: Context) : AbsAdbC
         onMouseMove: (dx: Int, dy: Int) -> Unit,
         onMouseWheel: (delta: Int) -> Unit
     ) {
-        stopKeyListener()
+        stopKeyListener(killRemote = false)
         if (!isConnected) return
         readingKeys = true
         val binPath = "${appCtx.applicationInfo.nativeLibraryDir}/libnexus_grab.so"
@@ -159,11 +159,11 @@ class NexusAdbManager private constructor(private val appCtx: Context) : AbsAdbC
         }
     }
 
-    fun stopKeyListener() {
+    fun stopKeyListener(killRemote: Boolean = true) {
         readingKeys = false
         runCatching { keyStream?.close() }
         keyStream = null
-        if (isConnected) {
+        if (killRemote && isConnected) {
             Executors.newSingleThreadExecutor().execute {
                 runCatching { openStream("shell:pkill -f '[n]exus_grab' 2>/dev/null").close() }
             }
