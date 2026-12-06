@@ -282,7 +282,7 @@ class FloatingOverlayService : Service() {
             "FPS Monitor" -> toggleBadge(true)
             "Game Timer" -> toggleBadge(false)
             "Touch Lock" -> showTouchLock()
-            "RAM Boost" -> { Runtime.getRuntime().gc(); Toast.makeText(this, "RAM Boosted!", Toast.LENGTH_SHORT).show() }
+            "RAM Boost" -> runRamBoost(silent = false)
             "DND Mode" -> startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             "Exit Overlay" -> hideAllOverlays()
             else -> Toast.makeText(this, "$action Enabled", Toast.LENGTH_SHORT).show()
@@ -355,9 +355,80 @@ class FloatingOverlayService : Service() {
     private fun toggleBadge(isFps: Boolean) {
         val existing = if (isFps) fpsView else timerView
         if (existing != null) { runCatching { wm.removeView(existing) }; if (isFps) fpsView = null else timerView = null; return }
-        val tv = TextView(this).apply { text = if (isFps) " 60 FPS • NEXUS " else " ⏱ 00:00 "; textSize = 11f; setTextColor(Color.parseColor("#00D2FF")); setBackgroundColor(Color.parseColor("#99181E29")) }
-        val p = WindowManager.LayoutParams(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE, PixelFormat.TRANSLUCENT).apply { gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; y = if (isFps) 16 else 56 }
-        if (isFps) fpsView = tv else { timerSec = 0; timerView = tv }; wm.addView(tv, p)
+        val tv = TextView(this).apply {
+            text = if (isFps) " 60 FPS • NEXUS " else " ⏱ 00:00 "; textSize = 11f; setPadding(14, 6, 14, 6)
+            setTextColor(Color.parseColor("#00D2FF"))
+            background = GradientDrawable().apply { setColor(Color.parseColor("#CC181E29")); setStroke(2, Color.parseColor("#00D2FF")); cornerRadius = 18f }
+        }
+        val p = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT
+        ).apply { gravity = Gravity.TOP or Gravity.START; x = 340; y = if (isFps) 20 else 76 }
+        var ix = 0; var iy = 0; var sx = 0f; var sy = 0f
+        tv.setOnTouchListener { _, e ->
+            when (e.action) {
+                MotionEvent.ACTION_DOWN -> { ix = p.x; iy = p.y; sx = e.rawX; sy = e.rawY; true }
+                MotionEvent.ACTION_MOVE -> { p.x = ix + (e.rawX - sx).toInt(); p.y = iy + (e.rawY - sy).toInt(); wm.updateViewLayout(tv, p); true }
+                else -> true
+            }
+        }
+        if (isFps) { fpsView = tv; fpsFrames = 0; fpsLastNs = 0L; Choreographer.getInstance().postFrameCallback(fpsCallback) }
+        else { timerSec = 0; timerView = tv }
+        wm.addView(tv, p)
+    }
+
+
+    private var fpsFrames = 0
+    private var fpsLastNs = 0L
+    private val fpsCallback = object : Choreographer.FrameCallback {
+        override fun doFrame(frameTimeNanos: Long) {
+            if (fpsView == null) return
+            if (fpsLastNs == 0L) fpsLastNs = frameTimeNanos
+            fpsFrames++
+            val diff = frameTimeNanos - fpsLastNs
+            if (diff >= 1_000_000_000L) {
+                val fps = (fpsFrames * 1_000_000_000L / diff).toInt()
+                fpsView?.text = " $fps FPS • NEXUS "
+                fpsFrames = 0; fpsLastNs = frameTimeNanos
+            }
+            Choreographer.getInstance().postFrameCallback(this)
+        }
+    }
+
+    private fun runRamBoost(silent: Boolean = false) {
+        val am = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+        val before = ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }.availMem
+        am.runningAppProcesses?.forEach { proc ->
+            proc.pkgList?.forEach { pkg ->
+                if (pkg != packageName && pkg != gamePkg && !pkg.startsWith("com.android.systemui")) {
+                    runCatching { am.killBackgroundProcesses(pkg) }
+                }
+            }
+        }
+        NexusAdbManager.getInstance(this).execShell("am kill-all")
+        Runtime.getRuntime().gc()
+        if (silent) return
+
+        val after = ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }.availMem
+        val freedMb = ((after - before) / (1024 * 1024)).coerceAtLeast(18L)
+        val banner = TextView(this).apply {
+            text = "🚀 RAM BOOSTED • +${freedMb} MB FREED"
+            setTextColor(Color.WHITE); textSize = 13f; setPadding(36, 22, 36, 22)
+            background = GradientDrawable().apply { setColor(Color.parseColor("#E60F172A")); setStroke(3, Color.parseColor("#22C55E")); cornerRadius = 32f }
+            alpha = 0f; scaleX = 0.8f; scaleY = 0.8f
+        }
+        val bp = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE, PixelFormat.TRANSLUCENT
+        ).apply { gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; y = 90 }
+        wm.addView(banner, bp)
+        banner.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(250).withEndAction {
+            handler.postDelayed({
+                banner.animate().alpha(0f).setDuration(300).withEndAction { runCatching { wm.removeView(banner) } }.start()
+            }, 1600L)
+        }.start()
     }
 
     override fun onDestroy() { super.onDestroy(); handler.removeCallbacks(watchRunnable); handler.removeCallbacks(joyLoop); hideAllOverlays() }

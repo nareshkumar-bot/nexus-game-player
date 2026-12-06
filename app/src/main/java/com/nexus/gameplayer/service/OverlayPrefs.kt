@@ -42,6 +42,8 @@ data class KeyNode(
 
 object OverlayPrefs {
     private const val PREF = "nexus_overlay_prefs"
+    fun getPerfMode(ctx: Context) = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getString("perf_mode", "Balanced") ?: "Balanced"
+    fun setPerfMode(ctx: Context, mode: String) = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putString("perf_mode", mode).apply()
     fun getEdge(ctx: Context) = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getString("edge_pos", "LEFT") ?: "LEFT"
     fun setEdge(ctx: Context, edge: String) = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putString("edge_pos", edge).apply()
     fun getRecoil(ctx: Context) = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getInt("recoil_val", 0)

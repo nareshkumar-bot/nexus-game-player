@@ -131,7 +131,7 @@ fun WirelessActivationDialog(onDismiss: () -> Unit) {
                                 Toast.makeText(ctx, "Nexus Wireless ADB Connected!", Toast.LENGTH_SHORT).show()
                                 onDismiss()
                             } else {
-                                Toast.makeText(ctx, "Connect failed! Pehle Step 4 se Pair karo.", Toast.LENGTH_LONG).show()
+                                Toast.makeText(ctx, "Connection failed! Please pair once using Step 4.", Toast.LENGTH_LONG).show()
                             }
                         }
                     }
