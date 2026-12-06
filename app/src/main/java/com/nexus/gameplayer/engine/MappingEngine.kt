@@ -2,7 +2,7 @@ package com.nexus.gameplayer.engine
 
 import android.os.Handler
 import android.os.Looper
-import com.nexus.gameplayer.service.KeymapNode
+import com.nexus.gameplayer.service.KeyNode
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import kotlin.math.abs
@@ -18,7 +18,7 @@ class MappingEngine(
     private val heldKeys = ConcurrentHashMap.newKeySet<String>()
     private val keyPointers = ConcurrentHashMap<String, Int>()
 
-    @Volatile var nodes: List<KeymapNode> = emptyList()
+    @Volatile var nodes: List<KeyNode> = emptyList()
     @Volatile var isPaused: Boolean = false
     @Volatile var isMouseLocked: Boolean = false
         private set
