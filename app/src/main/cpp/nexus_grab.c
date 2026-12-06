@@ -8,7 +8,7 @@
 #include <linux/input.h>
 #include <sys/ioctl.h>
 
-#define MAX_DEVS 16
+#define MAX_DEVS 24
 static int fds[MAX_DEVS];
 static int nfds = 0;
 static volatile int running = 1;
@@ -22,9 +22,10 @@ static int has_bit(const unsigned long *arr, int bit) {
 int main() {
     signal(SIGINT, handle_sig);
     signal(SIGTERM, handle_sig);
+    signal(SIGPIPE, handle_sig);
     setvbuf(stdout, NULL, _IONBF, 0);
 
-    for (int i = 0; i < 32 && nfds < MAX_DEVS; i++) {
+    for (int i = 0; i < 64 && nfds < MAX_DEVS; i++) {
         char path[64];
         snprintf(path, sizeof(path), "/dev/input/event%d", i);
         int fd = open(path, O_RDONLY | O_NONBLOCK);
@@ -38,14 +39,11 @@ int main() {
         ioctl(fd, EVIOCGBIT(EV_KEY, sizeof(keybits)), keybits);
 
         int is_mouse = has_bit(evbits, EV_REL) && has_bit(relbits, REL_X) && has_bit(relbits, REL_Y);
-        int is_kbd = has_bit(evbits, EV_KEY) && has_bit(keybits, KEY_W) && has_bit(keybits, KEY_SPACE);
+        int is_kbd = has_bit(evbits, EV_KEY) && has_bit(keybits, KEY_A) && has_bit(keybits, KEY_W);
 
         if (is_mouse || is_kbd) {
-            if (ioctl(fd, EVIOCGRAB, 1) == 0) {
-                fds[nfds++] = fd;
-            } else {
-                close(fd);
-            }
+            if (ioctl(fd, EVIOCGRAB, 1) == 0) fds[nfds++] = fd;
+            else close(fd);
         } else {
             close(fd);
         }
@@ -62,13 +60,15 @@ int main() {
             if (!(pfds[i].revents & POLLIN)) continue;
             while (read(pfds[i].fd, &ev, sizeof(ev)) == sizeof(ev)) {
                 if (ev.type == EV_KEY && (ev.value == 0 || ev.value == 1)) {
-                    printf("K %d %d\n", ev.code, ev.value);
+                    if (printf("K %d %d\n", ev.code, ev.value) < 0) { running = 0; break; }
                 } else if (ev.type == EV_REL) {
                     if (ev.code == REL_X) accX += ev.value;
                     else if (ev.code == REL_Y) accY += ev.value;
-                    else if (ev.code == REL_WHEEL && ev.value != 0) printf("W %d\n", ev.value);
+                    else if (ev.code == REL_WHEEL && ev.value != 0) {
+                        if (printf("W %d\n", ev.value) < 0) { running = 0; break; }
+                    }
                 } else if (ev.type == EV_SYN && (accX != 0 || accY != 0)) {
-                    printf("R %d %d\n", accX, accY);
+                    if (printf("R %d %d\n", accX, accY) < 0) { running = 0; break; }
                     accX = 0; accY = 0;
                 }
             }
