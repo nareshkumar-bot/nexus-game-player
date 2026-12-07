@@ -117,8 +117,8 @@ class FloatingOverlayService : Service() {
 
     private fun showNexusCursor() {
         if (cursorView != null) return
-        val dm = resources.displayMetrics
-        cursorX = dm.widthPixels / 2f; cursorY = dm.heightPixels / 2f
+        val b = wm.maximumWindowMetrics.bounds
+        cursorX = b.width() / 2f; cursorY = b.height() / 2f
         val cv = object : View(this) {
             private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#00D2FF"); style = Paint.Style.FILL }
             private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; style = Paint.Style.STROKE; strokeWidth = 3f }
@@ -127,8 +127,18 @@ class FloatingOverlayService : Service() {
         }
         val p = WindowManager.LayoutParams(
             52, 56, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE, PixelFormat.TRANSLUCENT
-        ).apply { gravity = Gravity.TOP or Gravity.START; x = cursorX.toInt(); y = cursorY.toInt() }
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            fitInsetsTypes = 0
+            fitInsetsSides = 0
+            x = cursorX.toInt(); y = cursorY.toInt()
+        }
         cursorView = cv; cursorParams = p; wm.addView(cv, p)
     }
 
@@ -161,8 +171,9 @@ class FloatingOverlayService : Service() {
             return
         }
         startForegroundNotif("Playing $gameName • ADB Active")
+        InputInjector.attachAdb(this)
         showEdgeTab(); showNexusCursor()
-        startInputCapture()
+        handler.postDelayed({ startInputCapture() }, 300L)
     }
 
     private fun startInputCapture() {
@@ -264,7 +275,7 @@ class FloatingOverlayService : Service() {
         when {
             m.kind == "SWIPE" -> InputInjector.injectSwipe(cx, cy, m.endX + 36f, m.endY + 36f, m.swipeSpeed)
             m.touchMode == "Crazy Tap" -> macroExec.execute { repeat(3) { InputInjector.injectTap(cx, cy); Thread.sleep(m.tapInterval.toLong().coerceAtLeast(25L)) } }
-            else -> { activeKeyCoords[keyName] = cx to cy; InputInjector.down(5, cx, cy) }
+            else -> { val pid = 5 + (abs(keyName.hashCode()) % 4); activeKeyCoords[keyName] = cx to cy; InputInjector.down(pid, cx, cy) }
         }
     }
 
@@ -297,7 +308,8 @@ class FloatingOverlayService : Service() {
             return
         }
         val pos = activeKeyCoords.remove(keyName) ?: return
-        InputInjector.up(5, pos.first, pos.second)
+        val pid = 5 + (abs(keyName.hashCode()) % 4)
+        InputInjector.up(pid, pos.first, pos.second)
     }
 
     private fun hideAllOverlays(killRemote: Boolean = true) {

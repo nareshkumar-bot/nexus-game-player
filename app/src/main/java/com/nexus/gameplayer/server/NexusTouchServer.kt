@@ -9,13 +9,38 @@ import java.io.InputStreamReader
 import java.lang.reflect.Method
 
 object NexusTouchServer {
+    private val pointers = LinkedHashMap<Int, FloatArray>()
+    private var downTime = 0L
     private var imInstance: Any? = null
     private var injectMethod: Method? = null
-    private val pointers = LinkedHashMap<Int, Pair<Float, Float>>()
-    private var downTime = 0L
 
-    private fun initInputManager(): Boolean {
-        val classes = listOf("android.hardware.input.InputManagerGlobal", "android.hardware.input.InputManager")
+    @JvmStatic
+    fun main(args: Array<String>) {
+        initInputManager()
+        val reader = BufferedReader(InputStreamReader(System.`in`))
+        while (true) {
+            val line = reader.readLine() ?: break
+            val p = line.trim().split(" ")
+            if (p.size < 2) continue
+            val id = p[1].toIntOrNull() ?: continue
+            when (p[0]) {
+                "D" -> if (p.size >= 4) handleDown(id, p[2].toFloat(), p[3].toFloat())
+                "M" -> if (p.size >= 4) handleMove(id, p[2].toFloat(), p[3].toFloat())
+                "U" -> handleUp(id)
+                "T" -> if (p.size >= 4) {
+                    handleDown(id, p[2].toFloat(), p[3].toFloat())
+                    SystemClock.sleep(12)
+                    handleUp(id)
+                }
+            }
+        }
+    }
+
+    private fun initInputManager() {
+        val classes = listOf(
+            "android.hardware.input.InputManagerGlobal",
+            "android.hardware.input.InputManager"
+        )
         for (clsName in classes) {
             try {
                 val cls = Class.forName(clsName)
@@ -23,89 +48,66 @@ object NexusTouchServer {
                 val meth = cls.getMethod("injectInputEvent", InputEvent::class.java, Int::class.javaPrimitiveType)
                 imInstance = inst
                 injectMethod = meth
-                return true
-            } catch (_: Exception) {}
+                return
+            } catch (_: Throwable) {}
         }
-        return false
     }
 
-    private fun inject(action: Int) {
-        if (pointers.isEmpty()) return
+    private fun handleDown(id: Int, x: Float, y: Float) {
+        val wasEmpty = pointers.isEmpty()
+        pointers[id] = floatArrayOf(x, y)
         val now = SystemClock.uptimeMillis()
+        if (wasEmpty) downTime = now
+        val idx = pointers.keys.indexOf(id)
+        val action = if (wasEmpty) MotionEvent.ACTION_DOWN
+        else MotionEvent.ACTION_POINTER_DOWN or (idx shl MotionEvent.ACTION_POINTER_INDEX_SHIFT)
+        dispatch(action, now)
+    }
+
+    private fun handleMove(id: Int, x: Float, y: Float) {
+        val pt = pointers[id] ?: return
+        pt[0] = x; pt[1] = y
+        dispatch(MotionEvent.ACTION_MOVE, SystemClock.uptimeMillis())
+    }
+
+    private fun handleUp(id: Int) {
+        val idx = pointers.keys.indexOf(id)
+        if (idx < 0) return
+        val now = SystemClock.uptimeMillis()
+        val action = if (pointers.size == 1) MotionEvent.ACTION_UP
+        else MotionEvent.ACTION_POINTER_UP or (idx shl MotionEvent.ACTION_POINTER_INDEX_SHIFT)
+        dispatch(action, now)
+        pointers.remove(id)
+    }
+
+    private fun dispatch(action: Int, eventTime: Long) {
         val count = pointers.size
-        val props = Array(count) { MotionEvent.PointerProperties() }
-        val coords = Array(count) { MotionEvent.PointerCoords() }
+        if (count == 0) return
+        val props = arrayOfNulls<MotionEvent.PointerProperties>(count)
+        val coords = arrayOfNulls<MotionEvent.PointerCoords>(count)
         var i = 0
-        for ((id, pos) in pointers) {
-            props[i].id = id
-            props[i].toolType = MotionEvent.TOOL_TYPE_FINGER
-            coords[i].x = pos.first
-            coords[i].y = pos.second
-            coords[i].pressure = 1f
-            coords[i].size = 1f
+        for ((id, xy) in pointers) {
+            props[i] = MotionEvent.PointerProperties().apply {
+                this.id = id
+                this.toolType = MotionEvent.TOOL_TYPE_FINGER
+            }
+            coords[i] = MotionEvent.PointerCoords().apply {
+                this.x = xy[0]
+                this.y = xy[1]
+                this.pressure = 1f
+                this.size = 1f
+            }
             i++
         }
         val ev = MotionEvent.obtain(
-            downTime, now, action, count, props, coords,
+            downTime, eventTime, action, count, props, coords,
             0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0
         )
-        runCatching { injectMethod?.invoke(imInstance, ev, 0) }
-        ev.recycle()
-    }
-
-    private fun pointerIndex(id: Int): Int {
-        var idx = 0
-        for (k in pointers.keys) { if (k == id) return idx; idx++ }
-        return 0
-    }
-
-    @JvmStatic
-    fun main(args: Array<String>) {
-        if (!initInputManager()) return
-        val br = BufferedReader(InputStreamReader(System.`in`))
-        while (true) {
-            val line = br.readLine() ?: break
-            val p = line.trim().split(" ")
-            if (p.size < 2) continue
-            val cmd = p[0]
-            val id = p[1].toIntOrNull() ?: continue
-            when (cmd) {
-                "D" -> {
-                    val x = p.getOrNull(2)?.toFloatOrNull() ?: continue
-                    val y = p.getOrNull(3)?.toFloatOrNull() ?: continue
-                    val first = pointers.isEmpty()
-                    if (first) downTime = SystemClock.uptimeMillis()
-                    pointers[id] = x to y
-                    val act = if (first) MotionEvent.ACTION_DOWN else MotionEvent.ACTION_POINTER_DOWN or (pointerIndex(id) shl MotionEvent.ACTION_POINTER_INDEX_SHIFT)
-                    inject(act)
-                }
-                "M" -> {
-                    if (!pointers.containsKey(id)) continue
-                    val x = p.getOrNull(2)?.toFloatOrNull() ?: continue
-                    val y = p.getOrNull(3)?.toFloatOrNull() ?: continue
-                    pointers[id] = x to y
-                    inject(MotionEvent.ACTION_MOVE)
-                }
-                "U" -> {
-                    if (!pointers.containsKey(id)) continue
-                    val last = pointers.size == 1
-                    val act = if (last) MotionEvent.ACTION_UP else MotionEvent.ACTION_POINTER_UP or (pointerIndex(id) shl MotionEvent.ACTION_POINTER_INDEX_SHIFT)
-                    inject(act)
-                    pointers.remove(id)
-                }
-                "T" -> {
-                    val x = p.getOrNull(2)?.toFloatOrNull() ?: continue
-                    val y = p.getOrNull(3)?.toFloatOrNull() ?: continue
-                    val first = pointers.isEmpty()
-                    if (first) downTime = SystemClock.uptimeMillis()
-                    pointers[id] = x to y
-                    inject(if (first) MotionEvent.ACTION_DOWN else MotionEvent.ACTION_POINTER_DOWN or (pointerIndex(id) shl MotionEvent.ACTION_POINTER_INDEX_SHIFT))
-                    Thread.sleep(25)
-                    val last = pointers.size == 1
-                    inject(if (last) MotionEvent.ACTION_UP else MotionEvent.ACTION_POINTER_UP or (pointerIndex(id) shl MotionEvent.ACTION_POINTER_INDEX_SHIFT))
-                    pointers.remove(id)
-                }
-            }
+        try {
+            injectMethod?.invoke(imInstance, ev, 0)
+        } catch (_: Throwable) {
+        } finally {
+            ev.recycle()
         }
     }
 }
