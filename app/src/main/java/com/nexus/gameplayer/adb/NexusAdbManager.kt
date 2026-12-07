@@ -160,7 +160,7 @@ class NexusAdbManager private constructor(private val appCtx: Context) : AbsAdbC
                         }
                     }
                 }
-            }.onFailure { e -> onStatus("Input Error: ${e.message}") }
+            }.onFailure { runCatching { disconnect() } }
         }
     }
 

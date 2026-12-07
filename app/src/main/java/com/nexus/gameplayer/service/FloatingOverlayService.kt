@@ -123,7 +123,11 @@ class FloatingOverlayService : Service() {
             private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#00D2FF"); style = Paint.Style.FILL }
             private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; style = Paint.Style.STROKE; strokeWidth = 3f }
             private val path = Path().apply { moveTo(4f, 4f); lineTo(4f, 44f); lineTo(16f, 34f); lineTo(26f, 48f); lineTo(33f, 44f); lineTo(23f, 30f); lineTo(38f, 30f); close() }
-            override fun onDraw(c: Canvas) { c.drawPath(path, fill); c.drawPath(path, stroke) }
+            override fun onDraw(c: Canvas) {
+                val st = getSharedPreferences("nexus_settings", MODE_PRIVATE).getInt("cursor_style", 0)
+                fill.color = when (st) { 1 -> Color.parseColor("#22C55E"); 2 -> Color.parseColor("#EF4444"); 3 -> Color.WHITE; else -> Color.parseColor("#00D2FF") }
+                c.save(); c.scale(width / 52f, height / 56f); c.drawPath(path, fill); c.drawPath(path, stroke); c.restore()
+            }
         }
         val p = WindowManager.LayoutParams(
             52, 56, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
@@ -180,7 +184,7 @@ class FloatingOverlayService : Service() {
         NexusAdbManager.getInstance(this).startInputListener(
             onKey = { key, isDown ->
                 if (editorOverlay != null) {
-                    if (key == "Mouse-L") { if (isDown) InputInjector.down(2, cursorX, cursorY) else InputInjector.up(2, cursorX, cursorY) }
+                    if (key == "Mouse-L") { if (isDown) InputInjector.down(2, cursorX, cursorY) else InputInjector.up(2, cursorX, cursorY) } else if (isDown) { handler.post { KeymapEditorBuilder.onExternalKey?.invoke(key) } }
                     return@startInputListener
                 }
                 handler.post { fpsView?.text = " KEY: $key ${if (isDown) "DN" else "UP"} " }
@@ -203,7 +207,7 @@ class FloatingOverlayService : Service() {
                     if (heldKeys.contains("Mouse-R") || heldKeys.contains("Mouse-L")) {
                         InputInjector.move(2, cursorX, cursorY)
                     }
-                    handler.post { cursorParams?.let { it.x = cursorX.toInt(); it.y = cursorY.toInt(); cursorView?.let { v -> runCatching { wm.updateViewLayout(v, it) } } } }
+                    handler.post { cursorParams?.let { it.x = cursorX.toInt(); it.y = cursorY.toInt(); cursorView?.let { v -> v.invalidate(); runCatching { wm.updateViewLayout(v, it) } } } }
                 } else {
                     val now = System.currentTimeMillis()
                     val pollMs = getSharedPreferences("nexus_settings", MODE_PRIVATE).getLong("poll_ms", 4L)
@@ -217,7 +221,8 @@ class FloatingOverlayService : Service() {
                     }
                     viewCurX += dx * (vNode.sensX / 120f)
                     viewCurY += dy * (vNode.sensY / 120f)
-                    if (viewCurX < 60f || viewCurX > b.width() - 60f || viewCurY < 60f || viewCurY > b.height() - 60f) {
+                    val minCamX = b.width() * 0.52f
+                    if (viewCurX < minCamX || viewCurX > b.width() - 60f || viewCurY < 60f || viewCurY > b.height() - 60f) {
                         InputInjector.up(1, viewCurX, viewCurY)
                         viewCurX = cx; viewCurY = cy
                         InputInjector.down(1, cx, cy)
@@ -245,7 +250,7 @@ class FloatingOverlayService : Service() {
             if (!isViewLocked) {
                 val b = wm.maximumWindowMetrics.bounds
                 cursorX = b.width() / 2f; cursorY = b.height() / 2f
-                cursorParams?.let { it.x = cursorX.toInt(); it.y = cursorY.toInt(); cursorView?.let { v -> runCatching { wm.updateViewLayout(v, it) } } }
+                cursorParams?.let { it.x = cursorX.toInt(); it.y = cursorY.toInt(); cursorView?.let { v -> v.invalidate(); runCatching { wm.updateViewLayout(v, it) } } }
             }
             cursorView?.visibility = if (isViewLocked) View.GONE else View.VISIBLE
             if (isViewLocked) {
@@ -441,6 +446,13 @@ class FloatingOverlayService : Service() {
         wm.addView(cv, WindowManager.LayoutParams(110, 110, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE, PixelFormat.TRANSLUCENT).apply { gravity = Gravity.CENTER })
     }
 
+    private fun bringCursorToTop() {
+        val cv = cursorView ?: return
+        val cp = cursorParams ?: return
+        runCatching { wm.removeView(cv) }
+        runCatching { wm.addView(cv, cp) }
+    }
+
     private fun openBasicSettings() {
         popupView?.let { runCatching { wm.removeView(it) } }; popupView = null
         val panel = BasicSettingsPanel.build(this, onChanged = { applySettingsLive() }) {
@@ -458,7 +470,7 @@ class FloatingOverlayService : Service() {
             layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
             fitInsetsTypes = 0; fitInsetsSides = 0
         }
-        wm.addView(panel, p)
+        wm.addView(panel, p); bringCursorToTop()
     }
 
     private fun applySettingsLive() {
@@ -466,7 +478,7 @@ class FloatingOverlayService : Service() {
         val sz = (prefs.getInt("cursor_size", 24) * 2.2f).toInt().coerceIn(32, 96)
         cursorParams?.let {
             it.width = sz; it.height = sz
-            cursorView?.let { v -> runCatching { wm.updateViewLayout(v, it) } }
+            cursorView?.let { v -> v.invalidate(); runCatching { wm.updateViewLayout(v, it) } }
         }
     }
 
@@ -492,7 +504,7 @@ class FloatingOverlayService : Service() {
             fitInsetsTypes = 0
             fitInsetsSides = 0
         }
-        wm.addView(editor, p)
+        wm.addView(editor, p); bringCursorToTop()
     }
 
     private fun toggleBadge(isFps: Boolean) {

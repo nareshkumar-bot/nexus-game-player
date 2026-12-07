@@ -8,6 +8,7 @@ import android.view.*
 import android.widget.*
 
 object KeymapEditorBuilder {
+    @Volatile var onExternalKey: ((String) -> Unit)? = null
     fun build(ctx: Context, gamePkg: String, onClose: () -> Unit): FrameLayout {
         val nodes = OverlayPrefs.loadNodes(ctx, gamePkg)
         val viewMap = mutableMapOf<FrameLayout, KeyNode>()
@@ -15,6 +16,16 @@ object KeymapEditorBuilder {
         var selectedNode: FrameLayout? = null
         var configPopup: View? = null
         var addPopup: View? = null
+        onExternalKey = { k ->
+            val sel = selectedNode
+            if (sel != null && configPopup == null && addPopup == null) {
+                val node = viewMap[sel]
+                if (node != null && node.kind != "JOYSTICK" && node.kind != "SCROLL") {
+                    node.label = k
+                    if (node.kind != "VIEW") sel.findViewById<TextView>(101)?.text = k
+                }
+            }
+        }
 
         val root = object : FrameLayout(ctx) {
             override fun dispatchKeyEvent(event: KeyEvent): Boolean {
@@ -220,9 +231,9 @@ object KeymapEditorBuilder {
             setOnClickListener { click() }
         }
         topBar.addView(dragHandle)
-        topBar.addView(barBtn("EXIT", "#475569") { onClose() })
+        topBar.addView(barBtn("EXIT", "#475569") { { onExternalKey = null; onClose() }() })
         topBar.addView(barBtn("+ ADD", "#3485FF") { openAddComponentMenu() })
-        topBar.addView(barBtn("SAVE", "#22C55E") { OverlayPrefs.saveNodes(ctx, gamePkg, nodes); Toast.makeText(ctx, "Keymap Saved!", Toast.LENGTH_SHORT).show(); onClose() })
+        topBar.addView(barBtn("SAVE", "#22C55E") { OverlayPrefs.saveNodes(ctx, gamePkg, nodes); Toast.makeText(ctx, "Keymap Saved!", Toast.LENGTH_SHORT).show(); { onExternalKey = null; onClose() }() })
         root.addView(topBar, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = 18 })
         nodes.forEach { addNodeView(it) }
         return root
