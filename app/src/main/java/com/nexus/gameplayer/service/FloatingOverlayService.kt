@@ -143,12 +143,16 @@ class FloatingOverlayService : Service() {
     }
 
     private fun activateForGame(name: String, pkg: String) {
-        hideAllOverlays()
+        hideAllOverlays(killRemote = false)
         gameName = name; gamePkg = pkg; isOverlayVisible = true; isViewLocked = false
         ActiveGameState.currentPkg = gamePkg; ActiveGameState.cachedNodes = OverlayPrefs.loadNodes(this, gamePkg); ActiveGameState.isRunning = true
         startForegroundNotif("Playing $gameName • Tap edge tab for tools")
         showEdgeTab(); showNexusCursor()
 
+        startInputCapture()
+    }
+
+    private fun startInputCapture() {
         NexusAdbManager.getInstance(this).startInputListener(
             onKey = { key, isDown ->
                 if (editorOverlay != null) return@startInputListener
@@ -158,10 +162,10 @@ class FloatingOverlayService : Service() {
             },
             onMouseMove = { dx, dy ->
                 if (editorOverlay != null) return@startInputListener
-                val dm = resources.displayMetrics
+                val b = wm.maximumWindowMetrics.bounds
                 if (!isViewLocked) {
-                    cursorX = (cursorX + dx * 1.5f).coerceIn(0f, dm.widthPixels.toFloat())
-                    cursorY = (cursorY + dy * 1.5f).coerceIn(0f, dm.heightPixels.toFloat())
+                    cursorX = (cursorX + dx * 1.5f).coerceIn(0f, b.width().toFloat())
+                    cursorY = (cursorY + dy * 1.5f).coerceIn(0f, b.height().toFloat())
                     handler.post { cursorParams?.let { it.x = cursorX.toInt(); it.y = cursorY.toInt(); cursorView?.let { v -> runCatching { wm.updateViewLayout(v, it) } } } }
                 } else {
                     val now = System.currentTimeMillis()
@@ -169,8 +173,8 @@ class FloatingOverlayService : Service() {
                     lastAimSwipeMs = now
                     val vNode = ActiveGameState.cachedNodes.firstOrNull { it.kind == "VIEW" } ?: return@startInputListener
                     val cx = vNode.x + 67f; val cy = vNode.y + 67f
-                    val tx = (cx + dx * (vNode.sensX / 120f)).coerceIn(60f, dm.widthPixels - 60f)
-                    val ty = (cy + dy * (vNode.sensY / 120f)).coerceIn(60f, dm.heightPixels - 60f)
+                    val tx = (cx + dx * (vNode.sensX / 120f)).coerceIn(60f, b.width() - 60f)
+                    val ty = (cy + dy * (vNode.sensY / 120f)).coerceIn(60f, b.height() - 60f)
                     InputInjector.injectSwipe(cx, cy, tx, ty, 35)
                 }
             },
@@ -226,9 +230,9 @@ class FloatingOverlayService : Service() {
         }
     }
 
-    private fun hideAllOverlays() {
+    private fun hideAllOverlays(killRemote: Boolean = true) {
         isOverlayVisible = false; isViewLocked = false; heldKeys.clear()
-        ActiveGameState.isRunning = false; NexusAdbManager.getInstance(this).stopKeyListener()
+        ActiveGameState.isRunning = false; NexusAdbManager.getInstance(this).stopKeyListener(killRemote)
         listOf(edgeTab, sidebarView, popupView, editorOverlay, crosshairView, cursorView, cursorHider, lockBadge, fpsView, timerView, lockView).forEach { it?.let { v -> runCatching { wm.removeView(v) } } }
         edgeTab = null; sidebarView = null; popupView = null; editorOverlay = null; crosshairView = null; cursorView = null; cursorHider = null; lockBadge = null; fpsView = null; timerView = null; lockView = null
         startForegroundNotif("Nexus Engine Standby • Launch any added game")
@@ -348,7 +352,8 @@ class FloatingOverlayService : Service() {
 
     private fun openKeymapEditor() {
         if (editorOverlay != null) return
-        val editor = KeymapEditorBuilder.build(this, gamePkg) { editorOverlay?.let { runCatching { wm.removeView(it) } }; editorOverlay = null; ActiveGameState.cachedNodes = OverlayPrefs.loadNodes(this, gamePkg) }
+        NexusAdbManager.getInstance(this).stopKeyListener(killRemote = true)
+        val editor = KeymapEditorBuilder.build(this, gamePkg) { editorOverlay?.let { runCatching { wm.removeView(it) } }; editorOverlay = null; ActiveGameState.cachedNodes = OverlayPrefs.loadNodes(this, gamePkg); handler.postDelayed({ startInputCapture() }, 250L) }
         editorOverlay = editor
         editor.fitsSystemWindows = false
         editor.setPadding(0, 0, 0, 0)
