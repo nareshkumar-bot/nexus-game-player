@@ -95,7 +95,8 @@ class NexusAdbManager private constructor(private val appCtx: Context) : AbsAdbC
     fun startInputListener(
         onKey: (key: String, isDown: Boolean) -> Unit,
         onMouseMove: (dx: Int, dy: Int) -> Unit,
-        onMouseWheel: (delta: Int) -> Unit
+        onMouseWheel: (delta: Int) -> Unit,
+        onStatus: (String) -> Unit = {}
     ) {
         stopKeyListener(killRemote = false)
         if (!isConnected) return
@@ -103,11 +104,15 @@ class NexusAdbManager private constructor(private val appCtx: Context) : AbsAdbC
         val binPath = "${appCtx.applicationInfo.nativeLibraryDir}/libnexus_grab.so"
         Executors.newSingleThreadExecutor().execute {
             runCatching {
-                val cmd = "shell:pkill -f '[n]exus_grab' 2>/dev/null; rm -f /data/local/tmp/nexus_grab; " +
-                    "if [ -f $binPath ]; then cp $binPath /data/local/tmp/nexus_grab 2>/dev/null && chmod 755 /data/local/tmp/nexus_grab && /data/local/tmp/nexus_grab; fi; " +
-                    "exec getevent -l"
-                val stream = openStream(cmd)
+                val stream = openStream("shell:")
                 keyStream = stream
+                val out = stream.openOutputStream()
+                val cmd = "pkill -f '[n]exus_grab' 2>/dev/null; rm -f /data/local/tmp/nexus_grab; " +
+                    "if [ -f $binPath ]; then cp $binPath /data/local/tmp/nexus_grab 2>/dev/null && chmod 755 /data/local/tmp/nexus_grab && /data/local/tmp/nexus_grab; fi; " +
+                    "getevent -l\n"
+                out.write(cmd.toByteArray())
+                out.flush()
+                onStatus("Nexus Input Active")
                 val reader = BufferedReader(InputStreamReader(stream.openInputStream()))
                 var accX = 0
                 var accY = 0
@@ -155,7 +160,7 @@ class NexusAdbManager private constructor(private val appCtx: Context) : AbsAdbC
                         }
                     }
                 }
-            }
+            }.onFailure { e -> onStatus("Input Error: ${e.message}") }
         }
     }
 

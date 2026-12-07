@@ -146,9 +146,15 @@ class FloatingOverlayService : Service() {
         hideAllOverlays(killRemote = false)
         gameName = name; gamePkg = pkg; isOverlayVisible = true; isViewLocked = false
         ActiveGameState.currentPkg = gamePkg; ActiveGameState.cachedNodes = OverlayPrefs.loadNodes(this, gamePkg); ActiveGameState.isRunning = true
-        startForegroundNotif("Playing $gameName • Tap edge tab for tools")
+        val adbReady = NexusAdbManager.getInstance(this).isConnected
+        if (!adbReady) {
+            startForegroundNotif("ADB Not Connected • Enable Wireless Debugging")
+            showEdgeTab()
+            Toast.makeText(this, "ADB Not Connected! Enable Wireless Debugging & Activate in Nexus.", Toast.LENGTH_LONG).show()
+            return
+        }
+        startForegroundNotif("Playing $gameName • ADB Active")
         showEdgeTab(); showNexusCursor()
-
         startInputCapture()
     }
 
@@ -182,6 +188,9 @@ class FloatingOverlayService : Service() {
                 if (editorOverlay != null) return@startInputListener
                 val sc = ActiveGameState.cachedNodes.firstOrNull { it.kind == "SCROLL" } ?: return@startInputListener
                 InputInjector.injectSwipe(sc.x + 67f, sc.y + 67f, sc.x + 67f, sc.y + 67f + if (delta > 0) -140f else 140f, 80)
+            },
+            onStatus = { msg ->
+                handler.post { Toast.makeText(this, msg, Toast.LENGTH_SHORT).show() }
             }
         )
     }
