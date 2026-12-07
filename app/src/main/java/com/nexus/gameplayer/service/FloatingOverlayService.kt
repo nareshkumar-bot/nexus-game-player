@@ -68,7 +68,7 @@ class FloatingOverlayService : Service() {
                     if (dx != 0f || dy != 0f) {
                         val cx = joy.x + (joy.radius / 2f) + 25f
                         val cy = joy.y + (joy.radius / 2f) + 25f
-                        InputInjector.injectSwipe(cx, cy, cx + dx, cy + dy, 120)
+                        // handled by updateJoystickContinuous()
                     }
                 }
             }
@@ -179,7 +179,10 @@ class FloatingOverlayService : Service() {
     private fun startInputCapture() {
         NexusAdbManager.getInstance(this).startInputListener(
             onKey = { key, isDown ->
-                if (editorOverlay != null) return@startInputListener
+                if (editorOverlay != null) {
+                    if (key == "Mouse-L") { if (isDown) InputInjector.down(2, cursorX, cursorY) else InputInjector.up(2, cursorX, cursorY) }
+                    return@startInputListener
+                }
                 handler.post { fpsView?.text = " KEY: $key ${if (isDown) "DN" else "UP"} " }
                 if (isDown) {
                     if (!heldKeys.add(key)) return@startInputListener
@@ -192,7 +195,6 @@ class FloatingOverlayService : Service() {
                 }
             },
             onMouseMove = { dx, dy ->
-                if (editorOverlay != null) return@startInputListener
                 val b = wm.maximumWindowMetrics.bounds
                 val sens = getSharedPreferences("nexus_settings", MODE_PRIVATE).getFloat("mouse_sens", 1.5f)
                 if (!isViewLocked) {
@@ -229,16 +231,22 @@ class FloatingOverlayService : Service() {
                 val sc = ActiveGameState.cachedNodes.firstOrNull { it.kind == "SCROLL" } ?: return@startInputListener
                 InputInjector.injectSwipe(sc.x + 67f, sc.y + 67f, sc.x + 67f, sc.y + 67f + if (delta > 0) -140f else 140f, 80)
             },
-            onStatus = { msg ->
-                handler.post { Toast.makeText(this, msg, Toast.LENGTH_SHORT).show() }
-            }
+            onStatus = { }
         )
     }
 
     private fun toggleMouseLock() {
         isViewLocked = !isViewLocked
+        if (!isViewLocked && viewDown) {
+            viewDown = false
+            InputInjector.up(1, viewCurX, viewCurY)
+        }
         handler.post {
-            setSystemCursorHidden(isViewLocked)
+            if (!isViewLocked) {
+                val b = wm.maximumWindowMetrics.bounds
+                cursorX = b.width() / 2f; cursorY = b.height() / 2f
+                cursorParams?.let { it.x = cursorX.toInt(); it.y = cursorY.toInt(); cursorView?.let { v -> runCatching { wm.updateViewLayout(v, it) } } }
+            }
             cursorView?.visibility = if (isViewLocked) View.GONE else View.VISIBLE
             if (isViewLocked) {
                 if (lockBadge == null) {
@@ -368,6 +376,7 @@ class FloatingOverlayService : Service() {
             "Recoil" -> openRecoilPopup()
             "FPS Monitor" -> toggleBadge(true)
             "Game Timer" -> toggleBadge(false)
+            "Settings" -> openBasicSettings()
             "Touch Lock" -> showTouchLock()
             "RAM Boost" -> runRamBoost(silent = false)
             "DND Mode" -> startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -432,10 +441,38 @@ class FloatingOverlayService : Service() {
         wm.addView(cv, WindowManager.LayoutParams(110, 110, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE, PixelFormat.TRANSLUCENT).apply { gravity = Gravity.CENTER })
     }
 
+    private fun openBasicSettings() {
+        popupView?.let { runCatching { wm.removeView(it) } }; popupView = null
+        val panel = BasicSettingsPanel.build(this, onChanged = { applySettingsLive() }) {
+            popupView?.let { runCatching { wm.removeView(it) } }; popupView = null
+        }
+        popupView = panel
+        val b = wm.maximumWindowMetrics.bounds
+        val p = WindowManager.LayoutParams(
+            b.width(), b.height(),
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START; x = 0; y = 0
+            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            fitInsetsTypes = 0; fitInsetsSides = 0
+        }
+        wm.addView(panel, p)
+    }
+
+    private fun applySettingsLive() {
+        val prefs = getSharedPreferences("nexus_settings", MODE_PRIVATE)
+        val sz = (prefs.getInt("cursor_size", 24) * 2.2f).toInt().coerceIn(32, 96)
+        cursorParams?.let {
+            it.width = sz; it.height = sz
+            cursorView?.let { v -> runCatching { wm.updateViewLayout(v, it) } }
+        }
+    }
+
     private fun openKeymapEditor() {
         if (editorOverlay != null) return
-        NexusAdbManager.getInstance(this).stopKeyListener(killRemote = true)
-        val editor = KeymapEditorBuilder.build(this, gamePkg) { editorOverlay?.let { runCatching { wm.removeView(it) } }; editorOverlay = null; ActiveGameState.cachedNodes = OverlayPrefs.loadNodes(this, gamePkg); handler.postDelayed({ startInputCapture() }, 250L) }
+        val editor = KeymapEditorBuilder.build(this, gamePkg) { editorOverlay?.let { runCatching { wm.removeView(it) } }; editorOverlay = null; ActiveGameState.cachedNodes = OverlayPrefs.loadNodes(this, gamePkg); cursorView?.visibility = View.VISIBLE }
         editorOverlay = editor
         editor.fitsSystemWindows = false
         editor.setPadding(0, 0, 0, 0)
