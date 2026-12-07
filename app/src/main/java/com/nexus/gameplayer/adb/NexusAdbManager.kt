@@ -104,8 +104,8 @@ class NexusAdbManager private constructor(private val appCtx: Context) : AbsAdbC
         Executors.newSingleThreadExecutor().execute {
             runCatching {
                 val cmd = "shell:pkill -f '[n]exus_grab' 2>/dev/null; rm -f /data/local/tmp/nexus_grab; " +
-                    "if [ -f $binPath ]; then cp $binPath /data/local/tmp/nexus_grab && chmod 755 /data/local/tmp/nexus_grab && exec /data/local/tmp/nexus_grab; " +
-                    "else exec getevent -l; fi"
+                    "if [ -f $binPath ]; then cp $binPath /data/local/tmp/nexus_grab 2>/dev/null && chmod 755 /data/local/tmp/nexus_grab && /data/local/tmp/nexus_grab; fi; " +
+                    "exec getevent -l"
                 val stream = openStream(cmd)
                 keyStream = stream
                 val reader = BufferedReader(InputStreamReader(stream.openInputStream()))
