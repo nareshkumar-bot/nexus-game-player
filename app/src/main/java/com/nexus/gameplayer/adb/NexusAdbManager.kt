@@ -24,6 +24,7 @@ class NexusAdbManager private constructor(private val appCtx: Context) : AbsAdbC
     private var shellStream: AdbStream? = null
     private var keyStream: AdbStream? = null
     @Volatile private var readingKeys = false
+    val isListening: Boolean get() = readingKeys && keyStream != null && !keyStream!!.isClosed
 
     init {
         api = Build.VERSION.SDK_INT

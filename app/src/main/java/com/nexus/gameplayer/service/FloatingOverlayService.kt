@@ -81,7 +81,7 @@ class FloatingOverlayService : Service() {
             val top = getForegroundPackage()
             val matchedGame = GameStorage.loadGames(this@FloatingOverlayService).firstOrNull { it.packageName == top }
             if (matchedGame != null) {
-                if (!isOverlayVisible || gamePkg != matchedGame.packageName) activateForGame(matchedGame.name, matchedGame.packageName)
+                if (!isOverlayVisible || gamePkg != matchedGame.packageName) activateForGame(matchedGame.name, matchedGame.packageName) else if (NexusAdbManager.getInstance(this@FloatingOverlayService).isConnected && !NexusAdbManager.getInstance(this@FloatingOverlayService).isListening) startInputCapture()
             } else if (top != null && isOverlayVisible) {
                 val ignored = top == packageName || top.contains("systemui") || top.contains("permission") ||
                     top.contains("honeyboard") || top.contains("inputmethod") || top.contains("gboard") || top.contains("gamehome") || top.contains("gametools")
@@ -107,11 +107,14 @@ class FloatingOverlayService : Service() {
     }
 
     private fun keysMatch(saved: String, incoming: String): Boolean {
-        if (saved.equals(incoming, true)) return true
-        if ((saved.equals("R-Ctrl", true) && incoming == "CTRL_RIGHT") ||
-            (saved.equals("L-Ctrl", true) && incoming == "CTRL_LEFT") ||
-            (saved.equals("R-Alt", true) && incoming == "ALT_RIGHT") ||
-            (saved.equals("L-Alt", true) && incoming == "ALT_LEFT")) return true
+        val s = saved.trim(); val inc = incoming.trim()
+        if (s.equals(inc, true)) return true
+        if ((s.equals("R-Ctrl", true) && (inc == "CTRL_RIGHT" || inc == "RIGHTCTRL")) ||
+            (s.equals("L-Ctrl", true) && (inc == "CTRL_LEFT" || inc == "LEFTCTRL")) ||
+            (s.equals("R-Alt", true) && (inc == "ALT_RIGHT" || inc == "RIGHTALT")) ||
+            (s.equals("L-Alt", true) && (inc == "ALT_LEFT" || inc == "LEFTALT")) ||
+            (s.equals("CTRL_RIGHT", true) && inc == "RIGHTCTRL") ||
+            (s.equals("CTRL_LEFT", true) && inc == "LEFTCTRL")) return true
         return false
     }
 
