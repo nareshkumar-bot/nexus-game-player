@@ -22,7 +22,7 @@ object KeymapEditorBuilder {
                 val node = viewMap[sel]
                 if (node != null && node.kind != "JOYSTICK" && node.kind != "SCROLL") {
                     node.label = k
-                    if (node.kind != "VIEW") sel.findViewById<TextView>(101)?.text = k
+                    sel.findViewById<TextView>(101)?.text = if (node.kind == "VIEW") "🎯\n$k" else k
                 }
             }
         }
@@ -36,7 +36,7 @@ object KeymapEditorBuilder {
                     if (node != null && node.kind != "JOYSTICK" && node.kind != "SCROLL") {
                         val k = KeyEvent.keyCodeToString(event.keyCode).removePrefix("KEYCODE_")
                         node.label = k
-                        if (node.kind != "VIEW") sel.findViewById<TextView>(101)?.text = k
+                        sel.findViewById<TextView>(101)?.text = if (node.kind == "VIEW") "🎯\n$k" else k
                         return true
                     }
                 }
@@ -57,7 +57,7 @@ object KeymapEditorBuilder {
 
         fun nodeText(n: KeyNode) = when (n.kind) {
             "JOYSTICK" -> "▲\n◀ ${n.label} ▶\n▼"
-            "VIEW" -> "🎯\nVIEW"
+            "VIEW" -> "🎯\n${n.label}"
             else -> n.label
         }
 

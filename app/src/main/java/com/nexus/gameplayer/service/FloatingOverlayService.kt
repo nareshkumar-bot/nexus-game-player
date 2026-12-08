@@ -184,7 +184,7 @@ class FloatingOverlayService : Service() {
         NexusAdbManager.getInstance(this).startInputListener(
             onKey = { key, isDown ->
                 if (editorOverlay != null) {
-                    if (key == "Mouse-L") { if (isDown) InputInjector.down(2, cursorX, cursorY) else InputInjector.up(2, cursorX, cursorY) } else if (isDown) { handler.post { KeymapEditorBuilder.onExternalKey?.invoke(key) } }
+                    if (key == "Mouse-L") { if (isDown) { heldKeys.add("Mouse-L"); InputInjector.down(2, cursorX, cursorY) } else { heldKeys.remove("Mouse-L"); InputInjector.up(2, cursorX, cursorY) } } else if (isDown) { handler.post { KeymapEditorBuilder.onExternalKey?.invoke(key) } }
                     return@startInputListener
                 }
                 handler.post { fpsView?.text = " KEY: $key ${if (isDown) "DN" else "UP"} " }
@@ -199,6 +199,7 @@ class FloatingOverlayService : Service() {
                 }
             },
             onMouseMove = { dx, dy ->
+                if (abs(dx) > 400 || abs(dy) > 400) return@startInputListener
                 val b = wm.maximumWindowMetrics.bounds
                 val sens = getSharedPreferences("nexus_settings", MODE_PRIVATE).getFloat("mouse_sens", 1.5f)
                 if (!isViewLocked) {
@@ -335,7 +336,7 @@ class FloatingOverlayService : Service() {
 
     private fun getForegroundPackage(): String? = try {
         val usm = getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
-        val now = System.currentTimeMillis(); val events = usm.queryEvents(now - 8_000L, now); val ev = UsageEvents.Event(); var lastPkg: String? = null
+        val now = System.currentTimeMillis(); val events = usm.queryEvents(now - 60_000L, now); val ev = UsageEvents.Event(); var lastPkg: String? = null
         while (events.hasNextEvent()) { events.getNextEvent(ev); if (ev.eventType == UsageEvents.Event.ACTIVITY_RESUMED) lastPkg = ev.packageName }
         lastPkg
     } catch (e: Exception) { null }
@@ -363,7 +364,7 @@ class FloatingOverlayService : Service() {
                 else -> false
             }
         }
-        edgeTab = tab; wm.addView(tab, p)
+        edgeTab = tab; wm.addView(tab, p); bringCursorToTop()
     }
 
     private fun toggleSidebar() {
@@ -484,7 +485,7 @@ class FloatingOverlayService : Service() {
 
     private fun openKeymapEditor() {
         if (editorOverlay != null) return
-        val editor = KeymapEditorBuilder.build(this, gamePkg) { editorOverlay?.let { runCatching { wm.removeView(it) } }; editorOverlay = null; ActiveGameState.cachedNodes = OverlayPrefs.loadNodes(this, gamePkg); cursorView?.visibility = View.VISIBLE }
+        val editor = KeymapEditorBuilder.build(this, gamePkg) { editorOverlay?.let { runCatching { wm.removeView(it) } }; editorOverlay = null; heldKeys.clear(); isViewLocked = false; ActiveGameState.cachedNodes = OverlayPrefs.loadNodes(this, gamePkg); cursorView?.visibility = View.VISIBLE; bringCursorToTop() }
         editorOverlay = editor
         editor.fitsSystemWindows = false
         editor.setPadding(0, 0, 0, 0)
