@@ -49,6 +49,8 @@ class FloatingOverlayService : Service() {
     private var viewDown = false
     private var viewCurX = 0f
     private var viewCurY = 0f
+    private var smoothDx = 0f
+    private var smoothDy = 0f
     private var joyDown = false
     private var joyCurX = 0f
     private var joyCurY = 0f
@@ -223,10 +225,14 @@ class FloatingOverlayService : Service() {
                         viewCurX = cx; viewCurY = cy; viewDown = true
                         InputInjector.down(1, cx, cy)
                     }
-                    viewCurX += dx * (vNode.sensX / 120f)
-                    viewCurY += dy * (vNode.sensY / 120f)
-                    val minCamX = b.width() * 0.52f
-                    if (viewCurX < minCamX || viewCurX > b.width() - 60f || viewCurY < 60f || viewCurY > b.height() - 60f) {
+                    val prefs = getSharedPreferences("nexus_settings", MODE_PRIVATE)
+                    val alpha = (1f - prefs.getInt("aim_smooth", 25) / 100f).coerceIn(0.2f, 1f)
+                    val boost = prefs.getFloat("cam_boost", 1.2f)
+                    smoothDx = smoothDx * (1f - alpha) + dx * alpha
+                    smoothDy = smoothDy * (1f - alpha) + dy * alpha
+                    viewCurX += smoothDx * (vNode.sensX / 120f) * boost
+                    viewCurY += smoothDy * (vNode.sensY / 120f) * boost
+                    if (abs(viewCurX - cx) > 85f || abs(viewCurY - cy) > 85f) {
                         InputInjector.up(1, viewCurX, viewCurY)
                         viewCurX = cx; viewCurY = cy
                         InputInjector.down(1, cx, cy)
@@ -375,6 +381,7 @@ class FloatingOverlayService : Service() {
         val card = SidebarCardBuilder.build(this, gameName, ::handleToolAction) { toggleSidebar() }
         sidebarView = card
         wm.addView(card, WindowManager.LayoutParams(740, WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL, PixelFormat.TRANSLUCENT).apply { gravity = Gravity.CENTER_VERTICAL or Gravity.START; x = 36 })
+        bringCursorToTop()
     }
 
     private fun handleToolAction(action: String) {

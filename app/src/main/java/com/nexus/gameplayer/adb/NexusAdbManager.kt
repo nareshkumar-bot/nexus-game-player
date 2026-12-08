@@ -65,8 +65,18 @@ class NexusAdbManager private constructor(private val appCtx: Context) : AbsAdbC
     fun pairDevice(port: Int, code: String): Boolean = runCatching { pair("127.0.0.1", port, code) }.getOrDefault(false)
 
     fun connectAndOpenShell(port: Int): Boolean = runCatching {
-        if (!isConnected) connect("127.0.0.1", port)
-        if (isConnected) { shellStream = openStream("shell:"); true } else false
+        if (isConnected && (shellStream == null || shellStream!!.isClosed)) {
+            runCatching { disconnect() }
+        }
+        if (!isConnected) {
+            val ok = runCatching { connect("127.0.0.1", port) }.getOrDefault(false)
+            if (!ok) connect("127.0.0.1", 5555)
+        }
+        if (isConnected) {
+            runCatching { openStream("tcpip:5555").close() }
+            shellStream = openStream("shell:")
+            true
+        } else false
     }.getOrDefault(false)
 
     @Synchronized

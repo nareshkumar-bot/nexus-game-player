@@ -114,6 +114,14 @@ object BasicSettingsPanel {
         refreshPoll(curPoll)
         body.addView(pollRow)
 
+        addSlider("Aim Smoothness (Jitter-Free)", 0, 80, prefs.getInt("aim_smooth", 25), "%") {
+            prefs.edit().putInt("aim_smooth", it).apply()
+        }
+        val curBoost = (prefs.getFloat("cam_boost", 1.2f) * 10).toInt()
+        addSlider("Camera Boost", 5, 30, curBoost, "x") {
+            prefs.edit().putFloat("cam_boost", it / 10f).apply()
+        }
+
         addSlider("Mouse Pointer Size", 14, 42, prefs.getInt("cursor_size", 24), "dp") {
             prefs.edit().putInt("cursor_size", it).apply()
         }
