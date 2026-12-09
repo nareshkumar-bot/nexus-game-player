@@ -71,13 +71,10 @@ fun WirelessActivationDialog(onDismiss: () -> Unit) {
                     connecting = false
                     if (ok) {
                         InputInjector.attachAdb(ctx)
-                        AdbState.isPaired = true
+                        AdbState.setPaired(ctx, true)
                         AdbState.isActivated = true
                         Toast.makeText(ctx, "Auto-Connected to Wireless ADB!", Toast.LENGTH_SHORT).show()
                         onDismiss()
-                    } else {
-                        AdbState.isPaired = false
-                        AdbWirelessManager.showPairingNotification(ctx)
                     }
                 }
             }
@@ -109,6 +106,8 @@ fun WirelessActivationDialog(onDismiss: () -> Unit) {
                         .onFailure { ctx.startActivity(Intent(Settings.ACTION_SETTINGS)) }
                 }
                 StepCard("3. Turn On \"Wireless Debugging\"", AdbState.isWirelessDebug, "TURN ON") {
+                    AdbWirelessManager.startDiscovery(ctx)
+                    if (!AdbState.isPaired) AdbWirelessManager.showPairingNotification(ctx)
                     runCatching { ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)) }
                         .onFailure { ctx.startActivity(Intent(Settings.ACTION_SETTINGS)) }
                 }
@@ -137,12 +136,12 @@ fun WirelessActivationDialog(onDismiss: () -> Unit) {
                             connecting = false
                             if (ok) {
                                 InputInjector.attachAdb(ctx)
-                                AdbState.isPaired = true
+                                AdbState.setPaired(ctx, true)
                                 AdbState.isActivated = true
                                 Toast.makeText(ctx, "Nexus Wireless ADB Connected!", Toast.LENGTH_SHORT).show()
                                 onDismiss()
                             } else {
-                                AdbState.isPaired = false
+                                AdbState.setPaired(ctx, false)
                                 AdbState.isActivated = false
                                 AdbWirelessManager.showPairingNotification(ctx)
                                 Toast.makeText(ctx, "Connection failed! Notification se 6-digit code daal kar pair karo.", Toast.LENGTH_LONG).show()

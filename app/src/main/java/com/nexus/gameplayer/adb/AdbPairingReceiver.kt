@@ -34,7 +34,7 @@ class AdbPairingReceiver : BroadcastReceiver() {
             Handler(Looper.getMainLooper()).post {
                 if (ok) {
                     AdbState.lastPairingCode = code
-                    AdbState.isPaired = true
+                    AdbState.setPaired(context, true)
                     AdbWirelessManager.showOpenAppNotification(context, code)
                     Toast.makeText(context, "NexusGamePlayer paired! Tap notification to return.", Toast.LENGTH_LONG).show()
                 } else {
