@@ -57,7 +57,7 @@ object KeymapEditorBuilder {
 
         fun nodeText(n: KeyNode) = when (n.kind) {
             "JOYSTICK" -> "▲\n◀ ${n.label} ▶\n▼"
-            "VIEW" -> "🎯\n${n.label}"
+            "VIEW" -> "⌖\n${n.label}"
             else -> n.label
         }
 
@@ -81,7 +81,9 @@ object KeymapEditorBuilder {
                 fl.layoutParams = FrameLayout.LayoutParams(sz + 50, sz + 50)
             }
             fl.findViewById<View>(102).visibility = if (selected) View.VISIBLE else View.GONE
-            fl.findViewById<View>(103).visibility = if (selected) View.VISIBLE else View.GONE
+            fl.findViewById<View>(103).visibility = if (selected && node.kind != "TOUCH") View.VISIBLE else View.GONE
+            val kmAlpha = ctx.getSharedPreferences("nexus_settings", Context.MODE_PRIVATE).getInt("keymap_alpha", 80) / 100f
+            tv.alpha = kmAlpha.coerceIn(0.15f, 1f)
         }
 
         fun openNodeConfig(node: KeyNode, fl: FrameLayout, tv: TextView) {
@@ -179,8 +181,8 @@ object KeymapEditorBuilder {
             }
             box.addView(hdr)
             val items = listOf(
-                Triple("👆", "Touch", "TOUCH"), Triple("⇄", "Swipe", "SWIPE"), Triple("🖱", "Mouse Scroll", "SCROLL"), Triple("⚡", "Macro", "MACRO"),
-                Triple("✚", "Joystick", "JOYSTICK"), Triple("🎯", "FPS View", "VIEW"), Triple("👁", "Free Look", "LOOK"), Triple("☸", "Mouse Pick", "PICK")
+                Triple("◎", "Tap", "TOUCH"), Triple("⇄", "Swipe", "SWIPE"), Triple("⇕", "Scroll", "SCROLL"), Triple("⚡", "Macro", "MACRO"),
+                Triple("⊕", "Joystick", "JOYSTICK"), Triple("⌖", "Aim Lock", "VIEW"), Triple("◉", "Free Look", "LOOK"), Triple("❖", "Pick", "PICK")
             )
             items.chunked(4).forEach { rowItems ->
                 val row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 12, 0, 0) }

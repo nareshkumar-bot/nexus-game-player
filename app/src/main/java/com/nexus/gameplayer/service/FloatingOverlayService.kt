@@ -204,7 +204,7 @@ class FloatingOverlayService : Service() {
                 }
             },
             onMouseMove = { dx, dy ->
-                if (abs(dx) > 400 || abs(dy) > 400) return@startInputListener
+                if (abs(dx) > 180 || abs(dy) > 180) return@startInputListener
                 val b = wm.maximumWindowMetrics.bounds
                 val sens = getSharedPreferences("nexus_settings", MODE_PRIVATE).getFloat("mouse_sens", 1.5f)
                 if (!isViewLocked) {
@@ -226,16 +226,36 @@ class FloatingOverlayService : Service() {
                         InputInjector.down(1, cx, cy)
                     }
                     val prefs = getSharedPreferences("nexus_settings", MODE_PRIVATE)
-                    val alpha = (1f - prefs.getInt("aim_smooth", 25) / 100f).coerceIn(0.2f, 1f)
+                    val dz = prefs.getInt("aim_deadzone", 2)
+                    if (abs(dx) <= dz && abs(dy) <= dz) return@startInputListener
+                    val ultraOn = prefs.getBoolean("ultra_smooth", true)
                     val boost = prefs.getFloat("cam_boost", 1.2f)
-                    smoothDx = smoothDx * (1f - alpha) + dx * alpha
-                    smoothDy = smoothDy * (1f - alpha) + dy * alpha
-                    viewCurX += smoothDx * (vNode.sensX / 120f) * boost
-                    viewCurY += smoothDy * (vNode.sensY / 120f) * boost
+                    val curve = prefs.getInt("aim_curve", 1)
+                    val mag = kotlin.math.hypot(dx.toDouble(), dy.toDouble()).toFloat()
+                    val curveMult = when (curve) {
+                        1 -> if (mag < 6f) 0.72f else 1.05f
+                        2 -> if (mag > 10f) 1.35f else 0.95f
+                        else -> 1.0f
+                    }
+                    val stepX: Float
+                    val stepY: Float
+                    if (ultraOn) {
+                        val alpha = (1f - prefs.getInt("aim_smooth", 40) / 100f).coerceIn(0.15f, 0.95f)
+                        smoothDx = smoothDx * (1f - alpha) + (dx * curveMult) * alpha
+                        smoothDy = smoothDy * (1f - alpha) + (dy * curveMult) * alpha
+                        stepX = smoothDx * (vNode.sensX / 120f) * boost
+                        stepY = smoothDy * (vNode.sensY / 120f) * boost
+                    } else {
+                        stepX = dx * (vNode.sensX / 120f) * boost
+                        stepY = dy * (vNode.sensY / 120f) * boost
+                    }
+                    viewCurX += stepX
+                    viewCurY += stepY
                     if (abs(viewCurX - cx) > 85f || abs(viewCurY - cy) > 85f) {
                         InputInjector.up(1, viewCurX, viewCurY)
-                        viewCurX = cx; viewCurY = cy
+                        viewCurX = cx + stepX; viewCurY = cy + stepY
                         InputInjector.down(1, cx, cy)
+                        InputInjector.move(1, viewCurX, viewCurY)
                     } else {
                         InputInjector.move(1, viewCurX, viewCurY)
                     }
@@ -252,6 +272,7 @@ class FloatingOverlayService : Service() {
 
     private fun toggleMouseLock() {
         isViewLocked = !isViewLocked
+        smoothDx = 0f; smoothDy = 0f
         if (!isViewLocked && viewDown) {
             viewDown = false
             InputInjector.up(1, viewCurX, viewCurY)
