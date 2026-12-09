@@ -141,9 +141,7 @@ fun WirelessActivationDialog(onDismiss: () -> Unit) {
                                 Toast.makeText(ctx, "Nexus Wireless ADB Connected!", Toast.LENGTH_SHORT).show()
                                 onDismiss()
                             } else {
-                                AdbState.setPaired(ctx, false)
                                 AdbState.isActivated = false
-                                AdbWirelessManager.showPairingNotification(ctx)
                                 Toast.makeText(ctx, "Connection failed! Notification se 6-digit code daal kar pair karo.", Toast.LENGTH_LONG).show()
                             }
                         }

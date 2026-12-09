@@ -73,7 +73,6 @@ class NexusAdbManager private constructor(private val appCtx: Context) : AbsAdbC
             if (!ok) connect("127.0.0.1", 5555)
         }
         if (isConnected) {
-            runCatching { openStream("tcpip:5555").close() }
             shellStream = openStream("shell:")
             true
         } else false
