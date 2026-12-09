@@ -55,6 +55,13 @@ fun WirelessActivationDialog(onDismiss: () -> Unit) {
         }
     }
 
+    // Auto-show pairing notification as soon as Wireless Debugging is ON & not yet paired/activated
+    LaunchedEffect(AdbState.isWirelessDebug, AdbState.isPaired, AdbState.isActivated) {
+        if (AdbState.isWirelessDebug && !AdbState.isActivated && !AdbState.isPaired) {
+            AdbWirelessManager.showPairingNotification(ctx)
+        }
+    }
+
     LaunchedEffect(AdbState.connectPort) {
         if (AdbState.connectPort > 0 && !AdbState.isActivated && !connecting) {
             connecting = true
@@ -68,6 +75,9 @@ fun WirelessActivationDialog(onDismiss: () -> Unit) {
                         AdbState.isActivated = true
                         Toast.makeText(ctx, "Auto-Connected to Wireless ADB!", Toast.LENGTH_SHORT).show()
                         onDismiss()
+                    } else {
+                        AdbState.isPaired = false
+                        AdbWirelessManager.showPairingNotification(ctx)
                     }
                 }
             }
@@ -127,11 +137,15 @@ fun WirelessActivationDialog(onDismiss: () -> Unit) {
                             connecting = false
                             if (ok) {
                                 InputInjector.attachAdb(ctx)
+                                AdbState.isPaired = true
                                 AdbState.isActivated = true
                                 Toast.makeText(ctx, "Nexus Wireless ADB Connected!", Toast.LENGTH_SHORT).show()
                                 onDismiss()
                             } else {
-                                Toast.makeText(ctx, "Connection failed! Please pair once using Step 4.", Toast.LENGTH_LONG).show()
+                                AdbState.isPaired = false
+                                AdbState.isActivated = false
+                                AdbWirelessManager.showPairingNotification(ctx)
+                                Toast.makeText(ctx, "Connection failed! Notification se 6-digit code daal kar pair karo.", Toast.LENGTH_LONG).show()
                             }
                         }
                     }
@@ -156,7 +170,9 @@ private fun StepCard(title: String, done: Boolean, btnText: String, onClick: () 
         ) {
             Text(title, color = colors.onSurface, fontSize = 13.sp, modifier = Modifier.weight(1f).padding(end = 8.dp))
             if (done) {
-                Icon(Icons.Default.CheckCircle, null, tint = Color(0xFF22C55E), modifier = Modifier.size(28.dp))
+                IconButton(onClick = onClick, modifier = Modifier.size(32.dp)) {
+                    Icon(Icons.Default.CheckCircle, null, tint = Color(0xFF22C55E), modifier = Modifier.size(28.dp))
+                }
             } else {
                 Button(
                     onClick = onClick,
