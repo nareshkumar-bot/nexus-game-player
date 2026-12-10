@@ -41,7 +41,7 @@ class FloatingOverlayService : Service() {
     private var gameName = ""
     private var gamePkg = ""
     private var isOverlayVisible = false
-    private var isViewLocked = false; isFiring = false; stopAimLoop()
+    private var isViewLocked = false
     private var cursorX = 500f; private var cursorY = 300f
     private var lastAimSwipeMs = 0L
     private var chStyle = 0
