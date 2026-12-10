@@ -53,6 +53,27 @@ class FloatingOverlayService : Service() {
     private var viewCurY = 0f
     private var smoothDx = 0f
     private var smoothDy = 0f
+    private var pendDx = 0f
+    private var pendDy = 0f
+    private var lastCursorUiMs = 0L
+    @Volatile private var cachedMouseSens = 1.5f
+    @Volatile private var cachedPollMs = 4L
+    @Volatile private var cachedUltraOn = true
+    @Volatile private var cachedAimOffset = 0
+    @Volatile private var cachedAimSmooth = 45
+    @Volatile private var cachedAimDeadzone = 2
+    @Volatile private var cachedAimCurve = 1
+
+    private fun loadCachedSettings() {
+        val prefs = getSharedPreferences("nexus_settings", MODE_PRIVATE)
+        cachedMouseSens = prefs.getFloat("mouse_sens", 1.5f)
+        cachedPollMs = prefs.getLong("poll_ms", 4L)
+        cachedUltraOn = prefs.getBoolean("ultra_smooth", true)
+        cachedAimOffset = prefs.getInt("aim_sens_offset", 0)
+        cachedAimSmooth = prefs.getInt("aim_smooth", 45)
+        cachedAimDeadzone = prefs.getInt("aim_deadzone", 2)
+        cachedAimCurve = prefs.getInt("aim_curve", 1)
+    }
     private var joyDown = false
     private var joyCurX = 0f
     private var joyCurY = 0f
@@ -183,7 +204,7 @@ class FloatingOverlayService : Service() {
         }
         startForegroundNotif("Playing $gameName • ADB Active")
         InputInjector.attachAdb(this)
-        showEdgeTab(); showNexusCursor(); refreshKeymapHud()
+        loadCachedSettings(); showEdgeTab(); showNexusCursor(); refreshKeymapHud()
         handler.postDelayed({ startInputCapture() }, 300L)
     }
 
@@ -208,53 +229,67 @@ class FloatingOverlayService : Service() {
             onMouseMove = { dx, dy ->
                 if (abs(dx) > 180 || abs(dy) > 180) return@startInputListener
                 val b = wm.maximumWindowMetrics.bounds
-                val sens = getSharedPreferences("nexus_settings", MODE_PRIVATE).getFloat("mouse_sens", 1.5f)
                 if (!isViewLocked) {
-                    val dz = getSharedPreferences("nexus_settings", MODE_PRIVATE).getInt("aim_deadzone", 2)
-                    if (abs(dx) <= dz && abs(dy) <= dz) return@startInputListener
-                    cursorX = (cursorX + dx * sens).coerceIn(0f, b.width().toFloat())
-                    cursorY = (cursorY + dy * sens).coerceIn(0f, b.height().toFloat())
+                    cursorX = (cursorX + dx * cachedMouseSens).coerceIn(0f, b.width().toFloat())
+                    cursorY = (cursorY + dy * cachedMouseSens).coerceIn(0f, b.height().toFloat())
                     if (heldKeys.contains("Mouse-R") || heldKeys.contains("Mouse-L")) {
                         InputInjector.move(2, cursorX, cursorY)
                     }
-                    handler.post { cursorParams?.let { it.x = cursorX.toInt(); it.y = cursorY.toInt(); cursorView?.let { v -> v.invalidate(); runCatching { wm.updateViewLayout(v, it) } }
-        refreshKeymapHud() } }
+                    val nowUi = System.currentTimeMillis()
+                    if (nowUi - lastCursorUiMs >= 8L) {
+                        lastCursorUiMs = nowUi
+                        handler.post {
+                            cursorParams?.let {
+                                it.x = cursorX.toInt()
+                                it.y = cursorY.toInt()
+                                cursorView?.let { v -> runCatching { wm.updateViewLayout(v, it) } }
+                            }
+                        }
+                    }
                 } else {
+                    pendDx += dx
+                    pendDy += dy
                     val now = System.currentTimeMillis()
-                    val pollMs = getSharedPreferences("nexus_settings", MODE_PRIVATE).getLong("poll_ms", 4L)
-                    if (now - lastAimSwipeMs < pollMs) return@startInputListener
+                    val dt = now - lastAimSwipeMs
+                    val stepInterval = if (cachedUltraOn) cachedPollMs.coerceAtLeast(8L) else cachedPollMs
+                    if (dt < stepInterval) return@startInputListener
                     lastAimSwipeMs = now
+                    if (dt > 50L) { smoothDx = 0f; smoothDy = 0f }
+                    val rdx = pendDx
+                    val rdy = pendDy
+                    pendDx = 0f
+                    pendDy = 0f
+                    if (rdx == 0f && rdy == 0f) return@startInputListener
+
                     val vNode = ActiveGameState.cachedNodes.firstOrNull { it.kind == "VIEW" } ?: return@startInputListener
                     val cx = vNode.x + 67f; val cy = vNode.y + 67f
                     if (!viewDown) {
                         viewCurX = cx; viewCurY = cy; viewDown = true
                         InputInjector.down(1, cx, cy)
                     }
-                    val prefs = getSharedPreferences("nexus_settings", MODE_PRIVATE)
-                    val ultraOn = prefs.getBoolean("ultra_smooth", true)
                     val stepX: Float
                     val stepY: Float
-                    if (ultraOn) {
-                        val dz = prefs.getInt("aim_deadzone", 2)
-                        if (abs(dx) <= dz && abs(dy) <= dz) return@startInputListener
-                        val offset = prefs.getInt("aim_sens_offset", 0)
-                        val boost = (1f + offset / 125f).coerceIn(0.2f, 2.2f)
-                        val curve = prefs.getInt("aim_curve", 1)
-                        val mag = kotlin.math.hypot(dx.toDouble(), dy.toDouble()).toFloat()
-                        val curveMult = when (curve) {
-                            1 -> if (mag < 6f) 0.70f else 1.05f
-                            2 -> if (mag > 10f) 1.30f else 0.95f
+                    if (cachedUltraOn) {
+                        if (cachedAimDeadzone > 0 && abs(rdx) <= cachedAimDeadzone && abs(rdy) <= cachedAimDeadzone) return@startInputListener
+                        val boost = (1f + cachedAimOffset / 125f).coerceIn(0.2f, 2.2f)
+                        val mag = kotlin.math.hypot(rdx.toDouble(), rdy.toDouble()).toFloat()
+                        val curveMult = when (cachedAimCurve) {
+                            1 -> if (mag < 6f) 0.72f else 1.05f
+                            2 -> if (mag > 12f) 1.28f else 0.96f
                             else -> 1.0f
                         }
-                        val baseAlpha = (1f - prefs.getInt("aim_smooth", 45) / 100f).coerceIn(0.12f, 0.95f)
-                        val adaptiveAlpha = if (mag > 12f) (baseAlpha + 0.35f).coerceAtMost(0.95f) else baseAlpha
-                        smoothDx = smoothDx * (1f - adaptiveAlpha) + (dx * curveMult) * adaptiveAlpha
-                        smoothDy = smoothDy * (1f - adaptiveAlpha) + (dy * curveMult) * adaptiveAlpha
-                        stepX = smoothDx * (vNode.sensX / 120f) * boost
-                        stepY = smoothDy * (vNode.sensY / 120f) * boost
+                        val targetX = rdx * curveMult
+                        val targetY = rdy * curveMult
+                        val blend = (cachedAimSmooth / 100f * 0.45f).coerceIn(0f, 0.45f)
+                        val outX = targetX * (1f - blend) + smoothDx * blend
+                        val outY = targetY * (1f - blend) + smoothDy * blend
+                        smoothDx = targetX
+                        smoothDy = targetY
+                        stepX = outX * (vNode.sensX / 120f) * boost
+                        stepY = outY * (vNode.sensY / 120f) * boost
                     } else {
-                        stepX = dx * (vNode.sensX / 120f)
-                        stepY = dy * (vNode.sensY / 120f)
+                        stepX = rdx * (vNode.sensX / 120f)
+                        stepY = rdy * (vNode.sensY / 120f)
                     }
                     viewCurX += stepX
                     viewCurY += stepY
@@ -280,7 +315,7 @@ class FloatingOverlayService : Service() {
 
     private fun toggleMouseLock() {
         isViewLocked = !isViewLocked
-        smoothDx = 0f; smoothDy = 0f
+        smoothDx = 0f; smoothDy = 0f; pendDx = 0f; pendDy = 0f
         if (!isViewLocked && viewDown) {
             viewDown = false
             InputInjector.up(1, viewCurX, viewCurY)
@@ -551,6 +586,7 @@ class FloatingOverlayService : Service() {
     }
 
     private fun applySettingsLive() {
+        loadCachedSettings()
         val prefs = getSharedPreferences("nexus_settings", MODE_PRIVATE)
         val sz = (prefs.getInt("cursor_size", 24) * 2.2f).toInt().coerceIn(32, 96)
         cursorParams?.let {

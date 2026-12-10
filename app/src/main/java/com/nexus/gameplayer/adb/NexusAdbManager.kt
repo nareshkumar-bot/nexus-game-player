@@ -170,7 +170,7 @@ class NexusAdbManager private constructor(private val appCtx: Context) : AbsAdbC
                         }
                     }
                 }
-            }.onFailure { runCatching { disconnect() } }
+            }.onFailure { if (readingKeys) { readingKeys = false } }
         }
     }
 
