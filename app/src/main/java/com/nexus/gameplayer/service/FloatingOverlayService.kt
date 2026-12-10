@@ -34,6 +34,8 @@ class FloatingOverlayService : Service() {
     private var fpsView: TextView? = null
     private var timerView: TextView? = null
     private var lockView: View? = null
+    private var keymapHudView: View? = null
+    @Volatile private var ramBoosting = false
     private var gameName = ""
     private var gamePkg = ""
     private var isOverlayVisible = false
@@ -181,7 +183,7 @@ class FloatingOverlayService : Service() {
         }
         startForegroundNotif("Playing $gameName • ADB Active")
         InputInjector.attachAdb(this)
-        showEdgeTab(); showNexusCursor()
+        showEdgeTab(); showNexusCursor(); refreshKeymapHud()
         handler.postDelayed({ startInputCapture() }, 300L)
     }
 
@@ -208,12 +210,15 @@ class FloatingOverlayService : Service() {
                 val b = wm.maximumWindowMetrics.bounds
                 val sens = getSharedPreferences("nexus_settings", MODE_PRIVATE).getFloat("mouse_sens", 1.5f)
                 if (!isViewLocked) {
+                    val dz = getSharedPreferences("nexus_settings", MODE_PRIVATE).getInt("aim_deadzone", 2)
+                    if (abs(dx) <= dz && abs(dy) <= dz) return@startInputListener
                     cursorX = (cursorX + dx * sens).coerceIn(0f, b.width().toFloat())
                     cursorY = (cursorY + dy * sens).coerceIn(0f, b.height().toFloat())
                     if (heldKeys.contains("Mouse-R") || heldKeys.contains("Mouse-L")) {
                         InputInjector.move(2, cursorX, cursorY)
                     }
-                    handler.post { cursorParams?.let { it.x = cursorX.toInt(); it.y = cursorY.toInt(); cursorView?.let { v -> v.invalidate(); runCatching { wm.updateViewLayout(v, it) } } } }
+                    handler.post { cursorParams?.let { it.x = cursorX.toInt(); it.y = cursorY.toInt(); cursorView?.let { v -> v.invalidate(); runCatching { wm.updateViewLayout(v, it) } }
+        refreshKeymapHud() } }
                 } else {
                     val now = System.currentTimeMillis()
                     val pollMs = getSharedPreferences("nexus_settings", MODE_PRIVATE).getLong("poll_ms", 4L)
@@ -226,32 +231,35 @@ class FloatingOverlayService : Service() {
                         InputInjector.down(1, cx, cy)
                     }
                     val prefs = getSharedPreferences("nexus_settings", MODE_PRIVATE)
-                    val dz = prefs.getInt("aim_deadzone", 2)
-                    if (abs(dx) <= dz && abs(dy) <= dz) return@startInputListener
                     val ultraOn = prefs.getBoolean("ultra_smooth", true)
-                    val boost = prefs.getFloat("cam_boost", 1.2f)
-                    val curve = prefs.getInt("aim_curve", 1)
-                    val mag = kotlin.math.hypot(dx.toDouble(), dy.toDouble()).toFloat()
-                    val curveMult = when (curve) {
-                        1 -> if (mag < 6f) 0.72f else 1.05f
-                        2 -> if (mag > 10f) 1.35f else 0.95f
-                        else -> 1.0f
-                    }
                     val stepX: Float
                     val stepY: Float
                     if (ultraOn) {
-                        val alpha = (1f - prefs.getInt("aim_smooth", 40) / 100f).coerceIn(0.15f, 0.95f)
-                        smoothDx = smoothDx * (1f - alpha) + (dx * curveMult) * alpha
-                        smoothDy = smoothDy * (1f - alpha) + (dy * curveMult) * alpha
+                        val dz = prefs.getInt("aim_deadzone", 2)
+                        if (abs(dx) <= dz && abs(dy) <= dz) return@startInputListener
+                        val offset = prefs.getInt("aim_sens_offset", 0)
+                        val boost = (1f + offset / 125f).coerceIn(0.2f, 2.2f)
+                        val curve = prefs.getInt("aim_curve", 1)
+                        val mag = kotlin.math.hypot(dx.toDouble(), dy.toDouble()).toFloat()
+                        val curveMult = when (curve) {
+                            1 -> if (mag < 6f) 0.70f else 1.05f
+                            2 -> if (mag > 10f) 1.30f else 0.95f
+                            else -> 1.0f
+                        }
+                        val baseAlpha = (1f - prefs.getInt("aim_smooth", 45) / 100f).coerceIn(0.12f, 0.95f)
+                        val adaptiveAlpha = if (mag > 12f) (baseAlpha + 0.35f).coerceAtMost(0.95f) else baseAlpha
+                        smoothDx = smoothDx * (1f - adaptiveAlpha) + (dx * curveMult) * adaptiveAlpha
+                        smoothDy = smoothDy * (1f - adaptiveAlpha) + (dy * curveMult) * adaptiveAlpha
                         stepX = smoothDx * (vNode.sensX / 120f) * boost
                         stepY = smoothDy * (vNode.sensY / 120f) * boost
                     } else {
-                        stepX = dx * (vNode.sensX / 120f) * boost
-                        stepY = dy * (vNode.sensY / 120f) * boost
+                        stepX = dx * (vNode.sensX / 120f)
+                        stepY = dy * (vNode.sensY / 120f)
                     }
                     viewCurX += stepX
                     viewCurY += stepY
-                    if (abs(viewCurX - cx) > 85f || abs(viewCurY - cy) > 85f) {
+                    val minCamX = b.width() * 0.52f
+                    if (abs(viewCurX - cx) > 150f || abs(viewCurY - cy) > 150f || viewCurX < minCamX || viewCurX > b.width() - 40f || viewCurY < 40f || viewCurY > b.height() - 40f) {
                         InputInjector.up(1, viewCurX, viewCurY)
                         viewCurX = cx + stepX; viewCurY = cy + stepY
                         InputInjector.down(1, cx, cy)
@@ -281,7 +289,8 @@ class FloatingOverlayService : Service() {
             if (!isViewLocked) {
                 val b = wm.maximumWindowMetrics.bounds
                 cursorX = b.width() / 2f; cursorY = b.height() / 2f
-                cursorParams?.let { it.x = cursorX.toInt(); it.y = cursorY.toInt(); cursorView?.let { v -> v.invalidate(); runCatching { wm.updateViewLayout(v, it) } } }
+                cursorParams?.let { it.x = cursorX.toInt(); it.y = cursorY.toInt(); cursorView?.let { v -> v.invalidate(); runCatching { wm.updateViewLayout(v, it) } }
+        refreshKeymapHud() }
             }
             cursorView?.visibility = if (isViewLocked) View.GONE else View.VISIBLE
             if (isViewLocked) {
@@ -359,8 +368,8 @@ class FloatingOverlayService : Service() {
     private fun hideAllOverlays(killRemote: Boolean = true) {
         isOverlayVisible = false; isViewLocked = false; heldKeys.clear()
         ActiveGameState.isRunning = false; NexusAdbManager.getInstance(this).stopKeyListener(killRemote)
-        listOf(edgeTab, sidebarView, popupView, editorOverlay, crosshairView, cursorView, cursorHider, lockBadge, fpsView, timerView, lockView).forEach { it?.let { v -> runCatching { wm.removeView(v) } } }
-        edgeTab = null; sidebarView = null; popupView = null; editorOverlay = null; crosshairView = null; cursorView = null; cursorHider = null; lockBadge = null; fpsView = null; timerView = null; lockView = null
+        listOf(edgeTab, sidebarView, popupView, editorOverlay, crosshairView, cursorView, cursorHider, lockBadge, fpsView, timerView, lockView, keymapHudView).forEach { it?.let { v -> runCatching { wm.removeView(v) } } }
+        edgeTab = null; sidebarView = null; popupView = null; editorOverlay = null; crosshairView = null; cursorView = null; cursorHider = null; lockBadge = null; fpsView = null; timerView = null; lockView = null; keymapHudView = null
         startForegroundNotif("Nexus Engine Standby • Launch any added game")
     }
 
@@ -437,7 +446,7 @@ class FloatingOverlayService : Service() {
         if (lockView != null) return
         val v = TextView(this).apply {
             text = "TOUCH LOCKED\n(Double Tap to Unlock)"; gravity = Gravity.CENTER; setTextColor(Color.WHITE); setBackgroundColor(Color.parseColor("#B3000000"))
-            var lastTap = 0L; setOnClickListener { val now = System.currentTimeMillis(); if (now - lastTap < 400) { runCatching { wm.removeView(lockView) }; lockView = null }; lastTap = now }
+            var lastTap = 0L; setOnClickListener { val now = System.currentTimeMillis(); if (now - lastTap < 400) { runCatching { wm.removeView(lockView) }; lockView = null; keymapHudView = null }; lastTap = now }
         }
         lockView = v; wm.addView(v, WindowManager.LayoutParams(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, 0, PixelFormat.TRANSLUCENT))
     }
@@ -505,18 +514,55 @@ class FloatingOverlayService : Service() {
         wm.addView(panel, p); bringCursorToTop()
     }
 
+    private fun refreshKeymapHud() {
+        keymapHudView?.let { runCatching { wm.removeView(it) } }; keymapHudView = null
+        val alphaPct = getSharedPreferences("nexus_settings", MODE_PRIVATE).getInt("keymap_alpha", 0)
+        if (alphaPct <= 0 || !isOverlayVisible) return
+        val nodes = ActiveGameState.cachedNodes
+        if (nodes.isEmpty()) return
+        val hud = object : View(this) {
+            private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#111827"); style = Paint.Style.FILL }
+            private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#00D2FF"); style = Paint.Style.STROKE; strokeWidth = 2.5f }
+            private val txt = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textSize = 24f; textAlign = Paint.Align.CENTER; isFakeBoldText = true }
+            override fun onDraw(canvas: Canvas) {
+                nodes.forEach { n ->
+                    val r = if (n.kind == "JOYSTICK") n.radius / 2f else 36f
+                    val cx = n.x + r + 25f; val cy = n.y + r + 25f
+                    canvas.drawCircle(cx, cy, r, fill)
+                    canvas.drawCircle(cx, cy, r, stroke)
+                    canvas.drawText(n.label, cx, cy + 9f, txt)
+                }
+            }
+        }.apply { alpha = alphaPct / 100f }
+        val b = wm.maximumWindowMetrics.bounds
+        val hp = WindowManager.LayoutParams(
+            b.width(), b.height(),
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START; x = 0; y = 0
+            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            fitInsetsTypes = 0; fitInsetsSides = 0
+        }
+        keymapHudView = hud
+        runCatching { wm.addView(hud, hp) }
+        bringCursorToTop()
+    }
+
     private fun applySettingsLive() {
         val prefs = getSharedPreferences("nexus_settings", MODE_PRIVATE)
         val sz = (prefs.getInt("cursor_size", 24) * 2.2f).toInt().coerceIn(32, 96)
         cursorParams?.let {
             it.width = sz; it.height = sz
             cursorView?.let { v -> v.invalidate(); runCatching { wm.updateViewLayout(v, it) } }
+        refreshKeymapHud()
         }
     }
 
     private fun openKeymapEditor() {
         if (editorOverlay != null) return
-        val editor = KeymapEditorBuilder.build(this, gamePkg) { editorOverlay?.let { runCatching { wm.removeView(it) } }; editorOverlay = null; heldKeys.clear(); isViewLocked = false; ActiveGameState.cachedNodes = OverlayPrefs.loadNodes(this, gamePkg); cursorView?.visibility = View.VISIBLE; bringCursorToTop() }
+        val editor = KeymapEditorBuilder.build(this, gamePkg) { editorOverlay?.let { runCatching { wm.removeView(it) } }; editorOverlay = null; heldKeys.clear(); isViewLocked = false; ActiveGameState.cachedNodes = OverlayPrefs.loadNodes(this, gamePkg); cursorView?.visibility = View.VISIBLE; refreshKeymapHud(); bringCursorToTop() }
         editorOverlay = editor
         editor.fitsSystemWindows = false
         editor.setPadding(0, 0, 0, 0)
@@ -584,38 +630,50 @@ class FloatingOverlayService : Service() {
     }
 
     private fun runRamBoost(silent: Boolean = false) {
-        val am = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
-        val before = ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }.availMem
-        am.runningAppProcesses?.forEach { proc ->
-            proc.pkgList?.forEach { pkg ->
-                if (pkg != packageName && pkg != gamePkg && !pkg.startsWith("com.android.systemui")) {
-                    runCatching { am.killBackgroundProcesses(pkg) }
+        if (ramBoosting) return
+        ramBoosting = true
+        macroExec.execute {
+            try {
+                val am = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+                val before = ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }.availMem
+                am.runningAppProcesses?.forEach { proc ->
+                    proc.pkgList?.forEach { pkg ->
+                        if (pkg != packageName && pkg != gamePkg && !pkg.startsWith("com.android.") && !pkg.startsWith("com.samsung.")) {
+                            runCatching { am.killBackgroundProcesses(pkg) }
+                        }
+                    }
                 }
+                Runtime.getRuntime().gc()
+                Thread.sleep(350L)
+                val after = ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }.availMem
+                val diffMb = ((after - before) / (1024 * 1024)).coerceAtLeast(0L)
+                if (!silent) {
+                    handler.post {
+                        runCatching {
+                            val msg = if (diffMb > 0) "🚀 RAM BOOSTED • +${diffMb} MB FREED" else "🚀 RAM OPTIMIZED • SYSTEM CLEAN"
+                            val banner = TextView(this).apply {
+                                text = msg; setTextColor(Color.WHITE); textSize = 13f; setPadding(36, 22, 36, 22)
+                                background = GradientDrawable().apply { setColor(Color.parseColor("#E60F172A")); setStroke(3, Color.parseColor("#22C55E")); cornerRadius = 32f }
+                                alpha = 0f; scaleX = 0.8f; scaleY = 0.8f
+                            }
+                            val bp = WindowManager.LayoutParams(
+                                WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
+                                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE, PixelFormat.TRANSLUCENT
+                            ).apply { gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; y = 90 }
+                            wm.addView(banner, bp)
+                            banner.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(250).withEndAction {
+                                handler.postDelayed({
+                                    banner.animate().alpha(0f).setDuration(300).withEndAction { runCatching { wm.removeView(banner) } }.start()
+                                }, 1400L)
+                            }.start()
+                        }
+                    }
+                }
+            } finally {
+                ramBoosting = false
             }
         }
-        NexusAdbManager.getInstance(this).execShell("am kill-all")
-        Runtime.getRuntime().gc()
-        if (silent) return
-
-        val after = ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }.availMem
-        val freedMb = ((after - before) / (1024 * 1024)).coerceAtLeast(18L)
-        val banner = TextView(this).apply {
-            text = "🚀 RAM BOOSTED • +${freedMb} MB FREED"
-            setTextColor(Color.WHITE); textSize = 13f; setPadding(36, 22, 36, 22)
-            background = GradientDrawable().apply { setColor(Color.parseColor("#E60F172A")); setStroke(3, Color.parseColor("#22C55E")); cornerRadius = 32f }
-            alpha = 0f; scaleX = 0.8f; scaleY = 0.8f
-        }
-        val bp = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE, PixelFormat.TRANSLUCENT
-        ).apply { gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; y = 90 }
-        wm.addView(banner, bp)
-        banner.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(250).withEndAction {
-            handler.postDelayed({
-                banner.animate().alpha(0f).setDuration(300).withEndAction { runCatching { wm.removeView(banner) } }.start()
-            }, 1600L)
-        }.start()
     }
 
     override fun onDestroy() { super.onDestroy(); handler.removeCallbacks(watchRunnable); handler.removeCallbacks(joyLoop); hideAllOverlays() }

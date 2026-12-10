@@ -34,14 +34,14 @@ object BasicSettingsPanel {
         val body = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
         scroll.addView(body)
 
-        fun addSection(label: String) {
-            body.addView(TextView(ctx).apply {
+        fun addSection(target: LinearLayout, label: String) {
+            target.addView(TextView(ctx).apply {
                 text = label; setTextColor(Color.parseColor("#64748B"))
                 textSize = 11f; setTypeface(null, Typeface.BOLD); setPadding(0, 14, 0, 6)
             })
         }
 
-        fun addToggle(label: String, key: String, def: Boolean) {
+        fun addToggle(target: LinearLayout, label: String, key: String, def: Boolean, onToggle: (Boolean) -> Unit = {}) {
             val row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, 6, 0, 8) }
             row.addView(TextView(ctx).apply {
                 text = label; setTextColor(Color.WHITE); textSize = 13f
@@ -49,20 +49,25 @@ object BasicSettingsPanel {
             })
             row.addView(Switch(ctx).apply {
                 isChecked = prefs.getBoolean(key, def)
-                setOnCheckedChangeListener { _, chk -> prefs.edit().putBoolean(key, chk).apply(); onChanged() }
+                setOnCheckedChangeListener { _, chk ->
+                    prefs.edit().putBoolean(key, chk).apply()
+                    onToggle(chk)
+                    onChanged()
+                }
             })
-            body.addView(row)
+            target.addView(row)
         }
 
-        fun addSlider(label: String, min: Int, max: Int, cur: Int, suffix: String, onSet: (Int) -> Unit) {
-            val tv = TextView(ctx).apply { text = "$label: $cur$suffix"; setTextColor(Color.WHITE); textSize = 13f; setPadding(0, 8, 0, 2) }
-            body.addView(tv)
-            body.addView(SeekBar(ctx).apply {
+        fun addSlider(target: LinearLayout, label: String, min: Int, max: Int, cur: Int, suffix: String, showPlus: Boolean = false, onSet: (Int) -> Unit) {
+            fun fmt(v: Int) = if (showPlus && v > 0) "+$v$suffix" else "$v$suffix"
+            val tv = TextView(ctx).apply { text = "$label: ${fmt(cur)}"; setTextColor(Color.WHITE); textSize = 13f; setPadding(0, 8, 0, 2) }
+            target.addView(tv)
+            target.addView(SeekBar(ctx).apply {
                 this.max = max - min
                 progress = (cur - min).coerceIn(0, max - min)
                 setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                     override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) {
-                        val v = p + min; tv.text = "$label: $v$suffix"; onSet(v); onChanged()
+                        val v = p + min; tv.text = "$label: ${fmt(v)}"; onSet(v); onChanged()
                     }
                     override fun onStartTrackingTouch(s: SeekBar?) {}
                     override fun onStopTrackingTouch(s: SeekBar?) {}
@@ -70,28 +75,33 @@ object BasicSettingsPanel {
             })
         }
 
-        // 1. BASIC
-        addSection("BASIC")
-        addToggle("Show Touch Point", "show_touch", false)
-        addSlider("Keymap Transparency", 10, 100, prefs.getInt("keymap_alpha", 80), "%") {
+        // 1. BASIC (0% = full hide, 1-100% = live in-game keymap visibility)
+        addSection(body, "BASIC")
+        addToggle(body, "Show Touch Point", "show_touch", false)
+        addSlider(body, "Keymap Transparency", 0, 100, prefs.getInt("keymap_alpha", 0), "%") {
             prefs.edit().putInt("keymap_alpha", it).apply()
         }
 
-        // 2. ULTRA SMOOTH AIM (4 Pro Controls + ON/OFF)
-        addSection("ULTRA SMOOTH AIM (JITTER-FREE)")
-        addToggle("Ultra Smooth Engine", "ultra_smooth", true)
-        addSlider("Smoothness Level", 10, 85, prefs.getInt("aim_smooth", 40), "%") {
+        // 2. ULTRA SMOOTH AIM (-100 to +100, hides all options when OFF)
+        addSection(body, "ULTRA SMOOTH AIM (JITTER-FREE)")
+        val smoothBox = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = if (prefs.getBoolean("ultra_smooth", true)) View.VISIBLE else View.GONE
+        }
+        addToggle(body, "Ultra Smooth Engine", "ultra_smooth", true) { isOn ->
+            smoothBox.visibility = if (isOn) View.VISIBLE else View.GONE
+        }
+        addSlider(smoothBox, "Aim Sensitivity", -100, 100, prefs.getInt("aim_sens_offset", 0), "", showPlus = true) {
+            prefs.edit().putInt("aim_sens_offset", it).apply()
+        }
+        addSlider(smoothBox, "Smoothness Filter", 0, 90, prefs.getInt("aim_smooth", 45), "%") {
             prefs.edit().putInt("aim_smooth", it).apply()
         }
-        addSlider("Deadzone (Anti-Drift)", 0, 6, prefs.getInt("aim_deadzone", 2), "px") {
+        addSlider(smoothBox, "Anti-Drift Deadzone", 0, 6, prefs.getInt("aim_deadzone", 2), "px") {
             prefs.edit().putInt("aim_deadzone", it).apply()
         }
-        val curBoost = (prefs.getFloat("cam_boost", 1.2f) * 10).toInt()
-        addSlider("Camera Boost", 5, 30, curBoost, "x") {
-            prefs.edit().putFloat("cam_boost", it / 10f).apply()
-        }
 
-        body.addView(TextView(ctx).apply { text = "Aim Response Curve"; setTextColor(Color.WHITE); textSize = 13f; setPadding(0, 10, 0, 6) })
+        smoothBox.addView(TextView(ctx).apply { text = "Aim Response Curve"; setTextColor(Color.WHITE); textSize = 13f; setPadding(0, 10, 0, 6) })
         val curveRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
         val curves = listOf("Linear" to 0, "Precision" to 1, "Fast Flick" to 2)
         val curCurve = prefs.getInt("aim_curve", 1)
@@ -111,15 +121,16 @@ object BasicSettingsPanel {
             curveBtns.add(b to idx); curveRow.addView(b)
         }
         refreshCurve(curCurve)
-        body.addView(curveRow)
+        smoothBox.addView(curveRow)
+        body.addView(smoothBox)
 
-        // 3. MOUSE SETTINGS
-        addSection("MOUSE CURSOR")
+        // 3. MOUSE CURSOR
+        addSection(body, "MOUSE CURSOR")
         val curSens = (prefs.getFloat("mouse_sens", 1.5f) * 10).toInt()
-        addSlider("Cursor Sensitivity", 5, 50, curSens, "") {
+        addSlider(body, "Cursor Sensitivity", 5, 50, curSens, "") {
             prefs.edit().putFloat("mouse_sens", it / 10f).apply()
         }
-        addSlider("Cursor Size", 14, 42, prefs.getInt("cursor_size", 24), "dp") {
+        addSlider(body, "Cursor Size", 14, 42, prefs.getInt("cursor_size", 24), "dp") {
             prefs.edit().putInt("cursor_size", it).apply()
         }
 
@@ -147,7 +158,6 @@ object BasicSettingsPanel {
 
         panel.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
 
-        // Bottom SAVE + CLOSE Row
         val btnRow = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = 14 }
