@@ -1,5 +1,7 @@
 package com.nexus.gameplayer.service
 
+import android.view.Choreographer
+
 import android.app.*
 import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
@@ -39,7 +41,7 @@ class FloatingOverlayService : Service() {
     private var gameName = ""
     private var gamePkg = ""
     private var isOverlayVisible = false
-    private var isViewLocked = false
+    private var isViewLocked = false; isFiring = false; stopAimLoop()
     private var cursorX = 500f; private var cursorY = 300f
     private var lastAimSwipeMs = 0L
     private var chStyle = 0
@@ -56,6 +58,153 @@ class FloatingOverlayService : Service() {
     private var pendDx = 0f
     private var pendDy = 0f
     private var lastCursorUiMs = 0L
+    private val aimLockObj = Any()
+    private var rawAccX = 0f
+    private var rawAccY = 0f
+    private var euroDx = 0f
+    private var euroDy = 0f
+    private var lastSentViewX = Int.MIN_VALUE
+    private var lastSentViewY = Int.MIN_VALUE
+    private var lastFrameNs = 0L
+    @Volatile private var aimLoopRunning = false
+    @Volatile private var isFiring = false
+    @Volatile private var lastRightClickMs = 0L
+    private val toggledHoldKeys = ConcurrentHashMap<String, Pair<Int, Pair<Float, Float>>>()
+
+    private fun ensureViewFingerDown() {
+        if (viewDown) return
+        val vNode = ActiveGameState.cachedNodes.firstOrNull { it.kind == "VIEW" } ?: return
+        val cx = vNode.x + 67f; val cy = vNode.y + 67f
+        viewCurX = cx; viewCurY = cy; viewDown = true
+        lastSentViewX = cx.toInt(); lastSentViewY = cy.toInt()
+        InputInjector.down(1, cx, cy)
+    }
+
+    private fun resetViewFinger() {
+        synchronized(aimLockObj) { rawAccX = 0f; rawAccY = 0f }
+        euroDx = 0f; euroDy = 0f
+        if (viewDown) {
+            viewDown = false
+            InputInjector.up(1, viewCurX, viewCurY)
+        }
+        if (isViewLocked) ensureViewFingerDown()
+    }
+
+    private fun resetJoystickFinger() {
+        if (joyDown) {
+            joyDown = false
+            InputInjector.up(0, joyCurX, joyCurY)
+        }
+        updateJoystickContinuous()
+    }
+
+    private val aimFrameCallback = object : Choreographer.FrameCallback {
+        override fun doFrame(frameTimeNanos: Long) {
+            if (!aimLoopRunning || !isViewLocked || !isOverlayVisible || editorOverlay != null) {
+                aimLoopRunning = false
+                return
+            }
+            val dtSec = if (lastFrameNs == 0L) 0.0083f else ((frameTimeNanos - lastFrameNs) / 1_000_000_000f).coerceIn(0.003f, 0.04f)
+            lastFrameNs = frameTimeNanos
+
+            val rdx: Float; val rdy: Float
+            synchronized(aimLockObj) {
+                rdx = rawAccX; rdy = rawAccY
+                rawAccX = 0f; rawAccY = 0f
+            }
+
+            if (rdx != 0f || rdy != 0f) {
+                val vNode = ActiveGameState.cachedNodes.firstOrNull { it.kind == "VIEW" }
+                if (vNode != null) {
+                    val b = wm.maximumWindowMetrics.bounds
+                    val cx = vNode.x + 67f; val cy = vNode.y + 67f
+                    if (!viewDown) ensureViewFingerDown()
+
+                    val stepX: Float; val stepY: Float
+                    if (!cachedUltraOn) {
+                        // Ultra Smooth OFF -> 100% pure normal raw mouse sensitivity
+                        stepX = rdx * (vNode.sensX / 120f)
+                        stepY = rdy * (vNode.sensY / 120f)
+                    } else {
+                        // Ultra Smooth ON -> VSync One-Euro Filter (0 jitter at slow aim, 0 lag on fast flick)
+                        if (cachedAimDeadzone > 0 && abs(rdx) <= cachedAimDeadzone && abs(rdy) <= cachedAimDeadzone) {
+                            Choreographer.getInstance().postFrameCallback(this)
+                            return
+                        }
+                        val speed = kotlin.math.hypot(rdx.toDouble(), rdy.toDouble()).toFloat() / dtSec
+                        val minCutoff = (12f - (cachedAimSmooth / 100f) * 9.5f).coerceIn(1.8f, 12f)
+                        val beta = 0.015f
+                        val cutoff = minCutoff + beta * speed
+                        val rc = 1f / (2f * Math.PI.toFloat() * cutoff)
+                        val alpha = (dtSec / (dtSec + rc)).coerceIn(0.15f, 1.0f)
+
+                        euroDx += alpha * (rdx - euroDx)
+                        euroDy += alpha * (rdy - euroDy)
+
+                        val mag = kotlin.math.hypot(euroDx.toDouble(), euroDy.toDouble()).toFloat()
+                        val curveMult = when (cachedAimCurve) {
+                            1 -> if (mag < 5f) 0.78f else 1.04f
+                            2 -> if (mag > 12f) 1.22f else 0.98f
+                            else -> 1.0f
+                        }
+                        val boost = (1f + cachedAimOffset / 125f).coerceIn(0.2f, 2.2f)
+                        stepX = euroDx * curveMult * (vNode.sensX / 120f) * boost
+                        stepY = euroDy * curveMult * (vNode.sensY / 120f) * boost
+                    }
+
+                    viewCurX += stepX
+                    viewCurY += stepY
+
+                    val minCamX = b.width() * 0.50f
+                    val maxCamX = b.width() - 25f
+                    val minCamY = 25f
+                    val maxCamY = b.height() - 25f
+
+                    if (viewCurX < minCamX || viewCurX > maxCamX || viewCurY < minCamY || viewCurY > maxCamY) {
+                        if (isFiring) {
+                            // While firing, keep finger down inside full right-half without mid-spray lift
+                            viewCurX = viewCurX.coerceIn(minCamX, maxCamX)
+                            viewCurY = viewCurY.coerceIn(minCamY, maxCamY)
+                            val ix = viewCurX.toInt(); val iy = viewCurY.toInt()
+                            if (ix != lastSentViewX || iy != lastSentViewY) {
+                                lastSentViewX = ix; lastSentViewY = iy
+                                InputInjector.move(1, viewCurX, viewCurY)
+                            }
+                        } else {
+                            InputInjector.up(1, viewCurX, viewCurY)
+                            viewCurX = cx; viewCurY = cy
+                            lastSentViewX = cx.toInt(); lastSentViewY = cy.toInt()
+                            InputInjector.down(1, cx, cy)
+                        }
+                    } else {
+                        val ix = viewCurX.toInt(); val iy = viewCurY.toInt()
+                        if (ix != lastSentViewX || iy != lastSentViewY) {
+                            lastSentViewX = ix; lastSentViewY = iy
+                            InputInjector.move(1, viewCurX, viewCurY)
+                        }
+                    }
+                }
+            } else {
+                euroDx *= 0.5f; euroDy *= 0.5f
+            }
+            Choreographer.getInstance().postFrameCallback(this)
+        }
+    }
+
+    private fun startAimLoop() {
+        handler.post {
+            if (!aimLoopRunning) {
+                aimLoopRunning = true
+                lastFrameNs = 0L
+                Choreographer.getInstance().postFrameCallback(aimFrameCallback)
+            }
+        }
+    }
+
+    private fun stopAimLoop() {
+        aimLoopRunning = false
+        handler.post { Choreographer.getInstance().removeFrameCallback(aimFrameCallback) }
+    }
     @Volatile private var cachedMouseSens = 1.5f
     @Volatile private var cachedPollMs = 4L
     @Volatile private var cachedUltraOn = true
@@ -193,7 +342,7 @@ class FloatingOverlayService : Service() {
 
     private fun activateForGame(name: String, pkg: String) {
         hideAllOverlays(killRemote = false)
-        gameName = name; gamePkg = pkg; isOverlayVisible = true; isViewLocked = false
+        gameName = name; gamePkg = pkg; isOverlayVisible = true; isViewLocked = false; isFiring = false; stopAimLoop()
         ActiveGameState.currentPkg = gamePkg; ActiveGameState.cachedNodes = OverlayPrefs.loadNodes(this, gamePkg); ActiveGameState.isRunning = true
         val adbReady = NexusAdbManager.getInstance(this).isConnected
         if (!adbReady) {
@@ -212,7 +361,16 @@ class FloatingOverlayService : Service() {
         NexusAdbManager.getInstance(this).startInputListener(
             onKey = { key, isDown ->
                 if (editorOverlay != null) {
-                    if (key == "Mouse-L") { if (isDown) { heldKeys.add("Mouse-L"); InputInjector.down(2, cursorX, cursorY) } else { heldKeys.remove("Mouse-L"); InputInjector.up(2, cursorX, cursorY) } } else if (isDown) { handler.post { KeymapEditorBuilder.onExternalKey?.invoke(key) } }
+                    if (isDown && NodeConfigPanel.onConfigKey != null) {
+                        handler.post { NodeConfigPanel.onConfigKey?.invoke(key) }
+                        return@startInputListener
+                    }
+                    if (key == "Mouse-L") {
+                        if (isDown) { heldKeys.add("Mouse-L"); InputInjector.down(2, cursorX, cursorY) }
+                        else { heldKeys.remove("Mouse-L"); InputInjector.up(2, cursorX, cursorY) }
+                    } else if (isDown) {
+                        handler.post { KeymapEditorBuilder.onExternalKey?.invoke(key) }
+                    }
                     return@startInputListener
                 }
                 handler.post { fpsView?.text = " KEY: $key ${if (isDown) "DN" else "UP"} " }
@@ -227,12 +385,13 @@ class FloatingOverlayService : Service() {
                 }
             },
             onMouseMove = { dx, dy ->
-                if (abs(dx) > 180 || abs(dy) > 180) return@startInputListener
                 val b = wm.maximumWindowMetrics.bounds
                 if (!isViewLocked) {
+                    if (abs(dx) > 100 || abs(dy) > 100) return@startInputListener
+                    if (System.currentTimeMillis() - lastRightClickMs < 35L) return@startInputListener
                     cursorX = (cursorX + dx * cachedMouseSens).coerceIn(0f, b.width().toFloat())
                     cursorY = (cursorY + dy * cachedMouseSens).coerceIn(0f, b.height().toFloat())
-                    if (heldKeys.contains("Mouse-R") || heldKeys.contains("Mouse-L")) {
+                    if (heldKeys.contains("Mouse-L")) {
                         InputInjector.move(2, cursorX, cursorY)
                     }
                     val nowUi = System.currentTimeMillis()
@@ -247,60 +406,10 @@ class FloatingOverlayService : Service() {
                         }
                     }
                 } else {
-                    pendDx += dx
-                    pendDy += dy
-                    val now = System.currentTimeMillis()
-                    val dt = now - lastAimSwipeMs
-                    val stepInterval = if (cachedUltraOn) cachedPollMs.coerceAtLeast(8L) else cachedPollMs
-                    if (dt < stepInterval) return@startInputListener
-                    lastAimSwipeMs = now
-                    if (dt > 50L) { smoothDx = 0f; smoothDy = 0f }
-                    val rdx = pendDx
-                    val rdy = pendDy
-                    pendDx = 0f
-                    pendDy = 0f
-                    if (rdx == 0f && rdy == 0f) return@startInputListener
-
-                    val vNode = ActiveGameState.cachedNodes.firstOrNull { it.kind == "VIEW" } ?: return@startInputListener
-                    val cx = vNode.x + 67f; val cy = vNode.y + 67f
-                    if (!viewDown) {
-                        viewCurX = cx; viewCurY = cy; viewDown = true
-                        InputInjector.down(1, cx, cy)
-                    }
-                    val stepX: Float
-                    val stepY: Float
-                    if (cachedUltraOn) {
-                        if (cachedAimDeadzone > 0 && abs(rdx) <= cachedAimDeadzone && abs(rdy) <= cachedAimDeadzone) return@startInputListener
-                        val boost = (1f + cachedAimOffset / 125f).coerceIn(0.2f, 2.2f)
-                        val mag = kotlin.math.hypot(rdx.toDouble(), rdy.toDouble()).toFloat()
-                        val curveMult = when (cachedAimCurve) {
-                            1 -> if (mag < 6f) 0.72f else 1.05f
-                            2 -> if (mag > 12f) 1.28f else 0.96f
-                            else -> 1.0f
-                        }
-                        val targetX = rdx * curveMult
-                        val targetY = rdy * curveMult
-                        val blend = (cachedAimSmooth / 100f * 0.45f).coerceIn(0f, 0.45f)
-                        val outX = targetX * (1f - blend) + smoothDx * blend
-                        val outY = targetY * (1f - blend) + smoothDy * blend
-                        smoothDx = targetX
-                        smoothDy = targetY
-                        stepX = outX * (vNode.sensX / 120f) * boost
-                        stepY = outY * (vNode.sensY / 120f) * boost
-                    } else {
-                        stepX = rdx * (vNode.sensX / 120f)
-                        stepY = rdy * (vNode.sensY / 120f)
-                    }
-                    viewCurX += stepX
-                    viewCurY += stepY
-                    val minCamX = b.width() * 0.52f
-                    if (abs(viewCurX - cx) > 150f || abs(viewCurY - cy) > 150f || viewCurX < minCamX || viewCurX > b.width() - 40f || viewCurY < 40f || viewCurY > b.height() - 40f) {
-                        InputInjector.up(1, viewCurX, viewCurY)
-                        viewCurX = cx + stepX; viewCurY = cy + stepY
-                        InputInjector.down(1, cx, cy)
-                        InputInjector.move(1, viewCurX, viewCurY)
-                    } else {
-                        InputInjector.move(1, viewCurX, viewCurY)
+                    if (abs(dx) > 220 || abs(dy) > 220) return@startInputListener
+                    synchronized(aimLockObj) {
+                        rawAccX += dx
+                        rawAccY += dy
                     }
                 }
             },
@@ -315,17 +424,24 @@ class FloatingOverlayService : Service() {
 
     private fun toggleMouseLock() {
         isViewLocked = !isViewLocked
-        smoothDx = 0f; smoothDy = 0f; pendDx = 0f; pendDy = 0f
-        if (!isViewLocked && viewDown) {
-            viewDown = false
-            InputInjector.up(1, viewCurX, viewCurY)
+        synchronized(aimLockObj) { rawAccX = 0f; rawAccY = 0f }
+        euroDx = 0f; euroDy = 0f; smoothDx = 0f; smoothDy = 0f; pendDx = 0f; pendDy = 0f
+        if (isViewLocked) {
+            ensureViewFingerDown()
+            startAimLoop()
+        } else {
+            isFiring = false
+            stopAimLoop()
+            if (viewDown) {
+                viewDown = false
+                InputInjector.up(1, viewCurX, viewCurY)
+            }
         }
         handler.post {
             if (!isViewLocked) {
                 val b = wm.maximumWindowMetrics.bounds
                 cursorX = b.width() / 2f; cursorY = b.height() / 2f
-                cursorParams?.let { it.x = cursorX.toInt(); it.y = cursorY.toInt(); cursorView?.let { v -> v.invalidate(); runCatching { wm.updateViewLayout(v, it) } }
-        refreshKeymapHud() }
+                cursorParams?.let { it.x = cursorX.toInt(); it.y = cursorY.toInt(); cursorView?.let { v -> runCatching { wm.updateViewLayout(v, it) } } }
             }
             cursorView?.visibility = if (isViewLocked) View.GONE else View.VISIBLE
             if (isViewLocked) {
@@ -342,8 +458,14 @@ class FloatingOverlayService : Service() {
 
     private fun handleKeyDown(keyName: String) {
         val nodes = ActiveGameState.cachedNodes
-        if (nodes.any { it.kind == "VIEW" && keysMatch(it.label, keyName) }) { toggleMouseLock(); return }
-        if (!isViewLocked && (keyName == "Mouse-L" || keyName == "Mouse-R")) { InputInjector.down(2, cursorX, cursorY); return }
+        val viewNode = nodes.firstOrNull { it.kind == "VIEW" }
+        if (viewNode != null && keysMatch(viewNode.label, keyName)) { toggleMouseLock(); return }
+        if (viewNode != null && viewNode.resetViewKey != "Empty" && keysMatch(viewNode.resetViewKey, keyName)) { resetViewFinger(); return }
+
+        if (!isViewLocked) {
+            if (keyName == "Mouse-R") { lastRightClickMs = System.currentTimeMillis(); return }
+            if (keyName == "Mouse-L") { InputInjector.down(2, cursorX, cursorY); return }
+        }
 
         val macro = nodes.firstOrNull { it.kind == "MACRO" && keysMatch(it.label, keyName) }
         if (macro != null) {
@@ -357,13 +479,45 @@ class FloatingOverlayService : Service() {
             return
         }
 
-        val m = nodes.firstOrNull { it.kind != "JOYSTICK" && keysMatch(it.label, keyName) } ?: return
+        val m = nodes.firstOrNull { it.kind != "JOYSTICK" && it.kind != "VIEW" && keysMatch(it.label, keyName) } ?: return
+        if (isViewLocked) ensureViewFingerDown()
+        if (isViewLocked && keyName == "Mouse-L") isFiring = true
+
+        if (m.resetView) resetViewFinger()
+        if (m.resetJoy) resetJoystickFinger()
         if (m.switchMouse) toggleMouseLock()
+
         val cx = m.x + 67f; val cy = m.y + 67f
+        val pid = 5 + (abs(keyName.hashCode()) % 4)
+        val dur = m.tapDuration.toLong().coerceIn(15L, 500L)
+        val interval = m.tapInterval.toLong().coerceIn(15L, 500L)
+
         when {
             m.kind == "SWIPE" -> InputInjector.injectSwipe(cx, cy, m.endX + 36f, m.endY + 36f, m.swipeSpeed)
-            m.touchMode == "Crazy Tap" -> macroExec.execute { repeat(3) { InputInjector.injectTap(cx, cy); Thread.sleep(m.tapInterval.toLong().coerceAtLeast(25L)) } }
-            else -> { val pid = 5 + (abs(keyName.hashCode()) % 4); activeKeyCoords[keyName] = cx to cy; InputInjector.down(pid, cx, cy) }
+            m.touchMode == "Tap" || m.touchMode == "Down/Up Tap" -> macroExec.execute {
+                InputInjector.down(pid, cx, cy); Thread.sleep(dur); InputInjector.up(pid, cx, cy)
+            }
+            m.touchMode == "Up Trigger" -> { /* fires on key up */ }
+            m.touchMode == "Crazy Tap" -> macroExec.execute {
+                while (heldKeys.contains(keyName)) {
+                    InputInjector.down(pid, cx, cy); Thread.sleep(dur); InputInjector.up(pid, cx, cy)
+                    if (!heldKeys.contains(keyName)) break
+                    Thread.sleep(interval)
+                }
+            }
+            m.touchMode == "Hold" -> {
+                val existing = toggledHoldKeys.remove(keyName)
+                if (existing != null) {
+                    InputInjector.up(existing.first, existing.second.first, existing.second.second)
+                } else {
+                    toggledHoldKeys[keyName] = pid to (cx to cy)
+                    InputInjector.down(pid, cx, cy)
+                }
+            }
+            else -> {
+                activeKeyCoords[keyName] = cx to cy
+                InputInjector.down(pid, cx, cy)
+            }
         }
     }
 
@@ -391,17 +545,29 @@ class FloatingOverlayService : Service() {
     }
 
     private fun handleKeyUp(keyName: String) {
-        if (!isViewLocked && (keyName == "Mouse-L" || keyName == "Mouse-R")) {
-            InputInjector.up(2, cursorX, cursorY)
-            return
+        if (keyName == "Mouse-L") isFiring = false
+        if (!isViewLocked) {
+            if (keyName == "Mouse-R") { lastRightClickMs = System.currentTimeMillis(); return }
+            if (keyName == "Mouse-L") { InputInjector.up(2, cursorX, cursorY); return }
         }
-        val pos = activeKeyCoords.remove(keyName) ?: return
-        val pid = 5 + (abs(keyName.hashCode()) % 4)
-        InputInjector.up(pid, pos.first, pos.second)
+        val coords = activeKeyCoords.remove(keyName)
+        if (coords != null) {
+            val pid = 5 + (abs(keyName.hashCode()) % 4)
+            InputInjector.up(pid, coords.first, coords.second)
+        }
+        val m = ActiveGameState.cachedNodes.firstOrNull { it.kind != "JOYSTICK" && it.kind != "VIEW" && keysMatch(it.label, keyName) } ?: return
+        if (m.touchMode == "Down/Up Tap" || m.touchMode == "Up Trigger") {
+            val cx = m.x + 67f; val cy = m.y + 67f
+            val pid = 5 + (abs(keyName.hashCode()) % 4)
+            val dur = m.tapDuration.toLong().coerceIn(15L, 500L)
+            macroExec.execute {
+                InputInjector.down(pid, cx, cy); Thread.sleep(dur); InputInjector.up(pid, cx, cy)
+            }
+        }
     }
 
     private fun hideAllOverlays(killRemote: Boolean = true) {
-        isOverlayVisible = false; isViewLocked = false; heldKeys.clear()
+        isOverlayVisible = false; isViewLocked = false; isFiring = false; stopAimLoop(); heldKeys.clear()
         ActiveGameState.isRunning = false; NexusAdbManager.getInstance(this).stopKeyListener(killRemote)
         listOf(edgeTab, sidebarView, popupView, editorOverlay, crosshairView, cursorView, cursorHider, lockBadge, fpsView, timerView, lockView, keymapHudView).forEach { it?.let { v -> runCatching { wm.removeView(v) } } }
         edgeTab = null; sidebarView = null; popupView = null; editorOverlay = null; crosshairView = null; cursorView = null; cursorHider = null; lockBadge = null; fpsView = null; timerView = null; lockView = null; keymapHudView = null
@@ -598,7 +764,7 @@ class FloatingOverlayService : Service() {
 
     private fun openKeymapEditor() {
         if (editorOverlay != null) return
-        val editor = KeymapEditorBuilder.build(this, gamePkg) { editorOverlay?.let { runCatching { wm.removeView(it) } }; editorOverlay = null; heldKeys.clear(); isViewLocked = false; ActiveGameState.cachedNodes = OverlayPrefs.loadNodes(this, gamePkg); cursorView?.visibility = View.VISIBLE; refreshKeymapHud(); bringCursorToTop() }
+        val editor = KeymapEditorBuilder.build(this, gamePkg) { editorOverlay?.let { runCatching { wm.removeView(it) } }; editorOverlay = null; heldKeys.clear(); isViewLocked = false; isFiring = false; stopAimLoop(); ActiveGameState.cachedNodes = OverlayPrefs.loadNodes(this, gamePkg); cursorView?.visibility = View.VISIBLE; refreshKeymapHud(); bringCursorToTop() }
         editorOverlay = editor
         editor.fitsSystemWindows = false
         editor.setPadding(0, 0, 0, 0)

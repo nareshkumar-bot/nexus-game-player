@@ -81,7 +81,7 @@ object KeymapEditorBuilder {
                 fl.layoutParams = FrameLayout.LayoutParams(sz + 50, sz + 50)
             }
             fl.findViewById<View>(102).visibility = if (selected) View.VISIBLE else View.GONE
-            fl.findViewById<View>(103).visibility = if (selected && node.kind != "TOUCH") View.VISIBLE else View.GONE
+            fl.findViewById<View>(103).visibility = if (selected) View.VISIBLE else View.GONE
             val kmAlpha = ctx.getSharedPreferences("nexus_settings", Context.MODE_PRIVATE).getInt("keymap_alpha", 80) / 100f
             tv.alpha = kmAlpha.coerceIn(0.15f, 1f)
         }
@@ -233,9 +233,9 @@ object KeymapEditorBuilder {
             setOnClickListener { click() }
         }
         topBar.addView(dragHandle)
-        topBar.addView(barBtn("EXIT", "#475569") { { onExternalKey = null; onClose() }() })
+        topBar.addView(barBtn("EXIT", "#475569") { { onExternalKey = null; NodeConfigPanel.onConfigKey = null; onClose() }() })
         topBar.addView(barBtn("+ ADD", "#3485FF") { openAddComponentMenu() })
-        topBar.addView(barBtn("SAVE", "#22C55E") { OverlayPrefs.saveNodes(ctx, gamePkg, nodes); Toast.makeText(ctx, "Keymap Saved!", Toast.LENGTH_SHORT).show(); { onExternalKey = null; onClose() }() })
+        topBar.addView(barBtn("SAVE", "#22C55E") { OverlayPrefs.saveNodes(ctx, gamePkg, nodes); Toast.makeText(ctx, "Keymap Saved!", Toast.LENGTH_SHORT).show(); { onExternalKey = null; NodeConfigPanel.onConfigKey = null; onClose() }() })
         root.addView(topBar, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = 18 })
         nodes.forEach { addNodeView(it) }
         return root
