@@ -1,7 +1,10 @@
 package com.nexus.gameplayer.service
 
 import android.content.Context
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.view.*
@@ -56,7 +59,7 @@ object KeymapEditorBuilder {
         }
 
         fun nodeText(n: KeyNode) = when (n.kind) {
-            "JOYSTICK" -> "▲\n◀ ${n.label} ▶\n▼"
+            "JOYSTICK" -> n.label
             "VIEW" -> "⌖\n${n.label}"
             else -> n.label
         }
@@ -99,9 +102,31 @@ object KeymapEditorBuilder {
             val isJoy = node.kind == "JOYSTICK"
             val circleSize = if (isJoy) node.radius.coerceIn(140, 320) else 84
             val fl = FrameLayout(ctx).apply { layoutParams = FrameLayout.LayoutParams(circleSize + 50, circleSize + 50); x = node.x; y = node.y }
-            val tv = TextView(ctx).apply {
-                id = 101; text = nodeText(node); gravity = Gravity.CENTER; setTextColor(Color.WHITE)
-                textSize = if (isJoy) 11f else 10f; setTypeface(null, Typeface.BOLD)
+            val tv = object : TextView(ctx) {
+                private val ringP = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 4f }
+                private val innerP = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = Color.parseColor("#3300D2FF") }
+                private val arrowP = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = Color.parseColor("#00D2FF") }
+                override fun onDraw(canvas: Canvas) {
+                    if (isJoy) {
+                        val cx = width / 2f; val cy = height / 2f; val r = (minOf(width, height) / 2f) - 6f
+                        ringP.color = Color.parseColor("#6600D2FF")
+                        canvas.drawCircle(cx, cy, r * 0.44f, innerP)
+                        canvas.drawCircle(cx, cy, r * 0.44f, ringP)
+                        val a = r * 0.16f; val d = r * 0.74f
+                        fun tri(x1: Float, y1: Float, x2: Float, y2: Float, x3: Float, y3: Float) {
+                            val pt = Path().apply { moveTo(x1, y1); lineTo(x2, y2); lineTo(x3, y3); close() }
+                            canvas.drawPath(pt, arrowP)
+                        }
+                        tri(cx, cy - d - a, cx - a, cy - d + a * 0.6f, cx + a, cy - d + a * 0.6f)
+                        tri(cx, cy + d + a, cx - a, cy + d - a * 0.6f, cx + a, cy + d - a * 0.6f)
+                        tri(cx - d - a, cy, cx - d + a * 0.6f, cy - a, cx - d + a * 0.6f, cy + a)
+                        tri(cx + d + a, cy, cx + d - a * 0.6f, cy - a, cx + d - a * 0.6f, cy + a)
+                    }
+                    super.onDraw(canvas)
+                }
+            }.apply {
+                id = 101; text = if (isJoy) node.label else nodeText(node); gravity = Gravity.CENTER; setTextColor(Color.WHITE)
+                textSize = if (isJoy) 12f else 10f; setTypeface(null, Typeface.BOLD)
                 layoutParams = FrameLayout.LayoutParams(circleSize, circleSize, Gravity.CENTER)
             }
             val del = TextView(ctx).apply {
@@ -237,6 +262,24 @@ object KeymapEditorBuilder {
         topBar.addView(barBtn("+ ADD", "#3485FF") { openAddComponentMenu() })
         topBar.addView(barBtn("SAVE", "#22C55E") { OverlayPrefs.saveNodes(ctx, gamePkg, nodes); Toast.makeText(ctx, "Keymap Saved!", Toast.LENGTH_SHORT).show(); { onExternalKey = null; NodeConfigPanel.onConfigKey = null; onClose() }() })
         root.addView(topBar, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = 18 })
+        var lastBgTapMs = 0L; var lastBgX = 0f; var lastBgY = 0f
+        root.setOnTouchListener { _, e ->
+            if (e.action == MotionEvent.ACTION_DOWN && configPopup == null && addPopup == null) {
+                val now = System.currentTimeMillis()
+                val dist = kotlin.math.hypot((e.x - lastBgX).toDouble(), (e.y - lastBgY).toDouble())
+                if (now - lastBgTapMs < 350L && dist < 85.0) {
+                    lastBgTapMs = 0L
+                    val n = KeyNode("Empty", (e.x - 67f).coerceAtLeast(0f), (e.y - 67f).coerceAtLeast(0f), "TOUCH")
+                    nodes.add(n)
+                    addNodeView(n, autoSelect = true)
+                    Toast.makeText(ctx, "Tap Button Added! Press a key to bind.", Toast.LENGTH_SHORT).show()
+                } else {
+                    lastBgTapMs = now; lastBgX = e.x; lastBgY = e.y
+                    selectedNode?.let { styleNode(it, false) }; selectedNode = null; updateGuides(null)
+                }
+            }
+            true
+        }
         nodes.forEach { addNodeView(it) }
         return root
     }

@@ -6,6 +6,8 @@ import android.sun.security.x509.*
 import io.github.muntashirakon.adb.AbsAdbConnectionManager
 import io.github.muntashirakon.adb.AdbStream
 import java.io.BufferedReader
+import java.net.InetSocketAddress
+import java.net.Socket
 import java.io.File
 import java.io.InputStreamReader
 import java.math.BigInteger
@@ -24,7 +26,9 @@ class NexusAdbManager private constructor(private val appCtx: Context) : AbsAdbC
     private var shellStream: AdbStream? = null
     private var keyStream: AdbStream? = null
     @Volatile private var readingKeys = false
-    val isListening: Boolean get() = readingKeys && keyStream != null && !keyStream!!.isClosed
+    private var daemonInputSock: Socket? = null
+    val isListening: Boolean get() = readingKeys && ((daemonInputSock != null && !daemonInputSock!!.isClosed) || (keyStream != null && !keyStream!!.isClosed))
+    val isEngineReady: Boolean get() = isConnected || InputInjector.daemonReady
 
     init {
         api = Build.VERSION.SDK_INT
@@ -109,25 +113,37 @@ class NexusAdbManager private constructor(private val appCtx: Context) : AbsAdbC
         onStatus: (String) -> Unit = {}
     ) {
         stopKeyListener(killRemote = false)
-        if (!isConnected) return
+        if (!isConnected && !InputInjector.daemonReady) return
         readingKeys = true
         val binPath = "${appCtx.applicationInfo.nativeLibraryDir}/libnexus_grab.so"
         Executors.newSingleThreadExecutor().execute {
             runCatching {
-                val stream = openStream("shell:")
-                keyStream = stream
-                val out = stream.openOutputStream()
-                val cmd = "pkill -f '[n]exus_grab' 2>/dev/null; rm -f /data/local/tmp/nexus_grab; " +
-                    "if [ -f $binPath ]; then cp $binPath /data/local/tmp/nexus_grab 2>/dev/null && chmod 755 /data/local/tmp/nexus_grab && /data/local/tmp/nexus_grab; fi; " +
-                    "getevent -l\n"
-                out.write(cmd.toByteArray())
-                out.flush()
+                var reader: BufferedReader? = null
+                runCatching {
+                    val ds = Socket()
+                    ds.connect(InetSocketAddress("127.0.0.1", 27184), 350)
+                    ds.tcpNoDelay = true
+                    daemonInputSock = ds
+                    InputInjector.daemonReady = true
+                    reader = BufferedReader(InputStreamReader(ds.getInputStream()))
+                }
+                if (reader == null) {
+                    if (!isConnected) { readingKeys = false; return@execute }
+                    val stream = openStream("shell:")
+                    keyStream = stream
+                    val out = stream.openOutputStream()
+                    val cmd = "pkill -f '[n]exus_grab' 2>/dev/null; rm -f /data/local/tmp/nexus_grab; " +
+                        "if [ -f $binPath ]; then cp$binPath /data/local/tmp/nexus_grab 2>/dev/null && chmod 755 /data/local/tmp/nexus_grab && /data/local/tmp/nexus_grab; fi; " +
+                        "getevent -l\n"
+                    out.write(cmd.toByteArray())
+                    out.flush()
+                    reader = BufferedReader(InputStreamReader(stream.openInputStream()))
+                }
                 onStatus("Nexus Input Active")
-                val reader = BufferedReader(InputStreamReader(stream.openInputStream()))
                 var accX = 0
                 var accY = 0
                 while (readingKeys) {
-                    val line = reader.readLine() ?: break
+                    val line = reader!!.readLine() ?: break
                     val p = line.trim().split(Regex("\\s+"))
                     if (p.size < 2) continue
                     when (p[0]) {
@@ -176,6 +192,7 @@ class NexusAdbManager private constructor(private val appCtx: Context) : AbsAdbC
 
     fun stopKeyListener(killRemote: Boolean = true) {
         readingKeys = false
+        runCatching { daemonInputSock?.close() }; daemonInputSock = null
         runCatching { keyStream?.close() }
         keyStream = null
         if (killRemote && isConnected) {

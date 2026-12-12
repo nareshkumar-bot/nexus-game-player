@@ -103,4 +103,18 @@ object OverlayPrefs {
             }
         }.getOrDefault(mutableListOf())
     }
+
+    fun exportJson(ctx: Context, pkg: String): String {
+        val raw = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getString("json_map_$pkg", "") ?: ""
+        if (raw.isNotBlank()) return raw
+        saveNodes(ctx, pkg, loadNodes(ctx, pkg))
+        return ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getString("json_map_$pkg", "[]") ?: "[]"
+    }
+
+    fun importJson(ctx: Context, pkg: String, raw: String): Boolean = runCatching {
+        val arr = JSONArray(raw)
+        if (arr.length() == 0) return false
+        ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putString("json_map_$pkg", raw).apply()
+        true
+    }.getOrDefault(false)
 }

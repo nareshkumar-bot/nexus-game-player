@@ -36,7 +36,10 @@ object SidebarCardBuilder {
             Triple("60", "FPS Monitor", "FPS Monitor"),
             Triple("🚀", "RAM Boost", "RAM Boost"),
             Triple("⏱", "Game Timer", "Game Timer"),
-            Triple("⚙", "Settings", "Settings")
+            Triple("💾", "Keymap Slots", "Keymap Slots"),
+            Triple("⚙", "Settings", "Settings"),
+            Triple("🔒", "Touch Lock", "Touch Lock"),
+            Triple("✕", "Exit Overlay", "Exit Overlay")
         )
         tools.chunked(3).forEach { rowItems ->
             val row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 8, 0, 8) }

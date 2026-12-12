@@ -1,84 +1,141 @@
 package com.nexus.gameplayer.adb
 
 import android.content.Context
-import io.github.muntashirakon.adb.AdbStream
 import java.io.OutputStream
+import java.net.InetSocketAddress
+import java.net.Socket
 import java.util.concurrent.Executors
 
 object InputInjector {
     private val exec = Executors.newSingleThreadExecutor()
+    private var appCtx: Context? = null
     private var adbManager: NexusAdbManager? = null
-    private var touchStream: AdbStream? = null
+    private var touchSocket: Socket? = null
     private var touchOut: OutputStream? = null
-    @Volatile private var serverStarted = false
+    @Volatile var daemonReady = false
+    @Volatile var onTouchVisual: ((action: Int, id: Int, x: Float, y: Float) -> Unit)? = null
 
     fun attachAdb(ctx: Context) {
+        appCtx = ctx.applicationContext
         adbManager = NexusAdbManager.getInstance(ctx)
         startTouchServer()
     }
 
+    private fun connectDaemonSocket(): Boolean {
+        return runCatching {
+            val s = Socket()
+            s.connect(InetSocketAddress("127.0.0.1", 27183), 250)
+            s.tcpNoDelay = true
+            touchSocket = s
+            touchOut = s.getOutputStream()
+            daemonReady = true
+            true
+        }.getOrDefault(false)
+    }
+
     fun startTouchServer() {
-        val mgr = adbManager ?: return
-        if (!mgr.isConnected || serverStarted) return
-        serverStarted = true
         exec.execute {
+            if (touchSocket != null && !touchSocket!!.isClosed && touchOut != null) {
+                daemonReady = true
+                return@execute
+            }
+            if (connectDaemonSocket()) return@execute
+            val mgr = adbManager ?: return@execute
+            val ctx = appCtx ?: return@execute
+            if (!mgr.isConnected) return@execute
             runCatching {
-                touchStream?.close()
-                val stream = mgr.openStream("shell:")
-                val out = stream.openOutputStream()
-                val cmd = "CLASSPATH=\$(pm path com.nexus.gameplayer | head -n 1 | sed 's/package://') app_process / com.nexus.gameplayer.server.NexusTouchServer\n"
-                out.write(cmd.toByteArray())
-                out.flush()
-                touchStream = stream
-                touchOut = out
-            }.onFailure {
-                serverStarted = false
+                val binPath = "${ctx.applicationInfo.nativeLibraryDir}/libnexus_grab.so"
+                val launchCmd = "cp $binPath /data/local/tmp/nexus_grab 2>/dev/null; chmod 755 /data/local/tmp/nexus_grab; " +
+                    "pkill -f 'NexusTouchServer' 2>/dev/null; sleep 0.1; " +
+                    "nohup sh -c 'CLASSPATH=\$(pm path com.nexus.gameplayer | head -n 1 | sed \"s/package://\") app_process / com.nexus.gameplayer.server.NexusTouchServer --daemon' </dev/null >/dev/null 2>&1 &"
+                mgr.execShell(launchCmd)
+                Thread.sleep(450L)
+                for (attempt in 1..4) {
+                    if (connectDaemonSocket()) break
+                    Thread.sleep(250L)
+                }
             }
         }
     }
 
+    fun probeDaemonAsync(cb: (Boolean) -> Unit) {
+        exec.execute {
+            val ok = if (touchSocket != null && !touchSocket!!.isClosed) true else connectDaemonSocket()
+            daemonReady = ok
+            cb(ok)
+        }
+    }
+
     fun resetServerState() {
-        serverStarted = false
-        runCatching { touchStream?.close() }
-        touchStream = null
+        daemonReady = false
+        runCatching { touchSocket?.close() }
+        touchSocket = null
         touchOut = null
     }
 
     private fun send(line: String) {
-        val mgr = adbManager ?: return
-        if (!mgr.isConnected) return
-        if (!serverStarted || touchStream == null || touchStream!!.isClosed) startTouchServer()
         exec.execute {
+            if (touchOut == null || touchSocket == null || touchSocket!!.isClosed) {
+                if (!connectDaemonSocket()) return@execute
+            }
             runCatching {
                 touchOut?.apply {
                     write("$line\n".toByteArray())
                     flush()
                 }
             }.onFailure {
-                serverStarted = false
+                runCatching { touchSocket?.close() }
+                touchSocket = null; touchOut = null
+                if (connectDaemonSocket()) {
+                    runCatching { touchOut?.apply { write("$line\n".toByteArray()); flush() } }
+                } else {
+                    daemonReady = false
+                }
             }
         }
     }
 
-    fun down(pointerId: Int, x: Float, y: Float) = send("D $pointerId ${x.toInt()} ${y.toInt()}")
-    fun move(pointerId: Int, x: Float, y: Float) = send("M $pointerId ${x.toInt()} ${y.toInt()}")
-    fun up(pointerId: Int, x: Float = 0f, y: Float = 0f) = send("U $pointerId")
-    fun injectTap(x: Float, y: Float, pointerId: Int = 2) = send("T $pointerId ${x.toInt()} ${y.toInt()}")
+    fun down(pointerId: Int, x: Float, y: Float) {
+        onTouchVisual?.invoke(0, pointerId, x, y)
+        send("D $pointerId ${x.toInt()}${y.toInt()}")
+    }
+
+    fun move(pointerId: Int, x: Float, y: Float) {
+        onTouchVisual?.invoke(1, pointerId, x, y)
+        send("M $pointerId ${x.toInt()}${y.toInt()}")
+    }
+
+    fun up(pointerId: Int, x: Float = 0f, y: Float = 0f) {
+        onTouchVisual?.invoke(2, pointerId, x, y)
+        send("U $pointerId")
+    }
+
+    fun injectTap(x: Float, y: Float, pointerId: Int = 2) {
+        onTouchVisual?.invoke(0, pointerId, x, y)
+        send("T $pointerId ${x.toInt()}${y.toInt()}")
+        exec.execute { Thread.sleep(40); onTouchVisual?.invoke(2, pointerId, x, y) }
+    }
 
     fun injectSwipe(x1: Float, y1: Float, x2: Float, y2: Float, duration: Int, pointerId: Int = 9) {
         exec.execute {
+            if (touchOut == null || touchSocket == null || touchSocket!!.isClosed) {
+                if (!connectDaemonSocket()) return@execute
+            }
             val out = touchOut ?: return@execute
             runCatching {
                 val steps = (duration / 12).coerceIn(3, 15)
-                out.write("D $pointerId ${x1.toInt()} ${y1.toInt()}\n".toByteArray()); out.flush()
+                onTouchVisual?.invoke(0, pointerId, x1, y1)
+                out.write("D $pointerId ${x1.toInt()}${y1.toInt()}\n".toByteArray()); out.flush()
                 for (s in 1..steps) {
                     val t = s.toFloat() / steps
-                    val cx = (x1 + (x2 - x1) * t).toInt()
-                    val cy = (y1 + (y2 - y1) * t).toInt()
-                    out.write("M $pointerId $cx $cy\n".toByteArray()); out.flush()
+                    val cx = x1 + (x2 - x1) * t
+                    val cy = y1 + (y2 - y1) * t
+                    onTouchVisual?.invoke(1, pointerId, cx, cy)
+                    out.write("M $pointerId ${cx.toInt()}${cy.toInt()}\n".toByteArray()); out.flush()
                     Thread.sleep(12)
                 }
                 out.write("U $pointerId\n".toByteArray()); out.flush()
+                onTouchVisual?.invoke(2, pointerId, x2, y2)
             }
         }
     }

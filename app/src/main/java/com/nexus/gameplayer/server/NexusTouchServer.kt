@@ -6,54 +6,127 @@ import android.view.InputEvent
 import android.view.MotionEvent
 import java.io.BufferedReader
 import java.io.InputStreamReader
+import java.io.PrintWriter
 import java.lang.reflect.Method
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.Socket
+import java.util.concurrent.Executors
 
 object NexusTouchServer {
     private val pointers = LinkedHashMap<Int, FloatArray>()
     private var downTime = 0L
     private var imInstance: Any? = null
     private var injectMethod: Method? = null
+    private val pool = Executors.newCachedThreadPool()
 
     @JvmStatic
     fun main(args: Array<String>) {
         initInputManager()
+        if (args.contains("--daemon")) {
+            startDaemonServers()
+            return
+        }
         val reader = BufferedReader(InputStreamReader(System.`in`))
         while (true) {
             val line = reader.readLine() ?: break
-            val p = line.trim().split(" ")
-            if (p.size < 2) continue
-            val id = p[1].toIntOrNull() ?: continue
-            when (p[0]) {
-                "D" -> if (p.size >= 4) handleDown(id, p[2].toFloat(), p[3].toFloat())
-                "M" -> if (p.size >= 4) handleMove(id, p[2].toFloat(), p[3].toFloat())
-                "U" -> handleUp(id)
-                "T" -> if (p.size >= 4) {
-                    handleDown(id, p[2].toFloat(), p[3].toFloat())
-                    SystemClock.sleep(12)
-                    handleUp(id)
+            processLine(line)
+        }
+    }
+
+    private fun startDaemonServers() {
+        // 1. Touch Injection TCP Server (127.0.0.1:27183)
+        pool.execute {
+            runCatching {
+                val ss = ServerSocket(27183, 8, InetAddress.getByName("127.0.0.1")).apply { reuseAddress = true }
+                while (true) {
+                    val sock = ss.accept()
+                    pool.execute { handleTouchClient(sock) }
                 }
+            }
+        }
+        // 2. Hardware Input Grab Bridge (127.0.0.1:27184)
+        pool.execute {
+            runCatching {
+                val ss = ServerSocket(27184, 4, InetAddress.getByName("127.0.0.1")).apply { reuseAddress = true }
+                while (true) {
+                    val sock = ss.accept()
+                    pool.execute { handleInputClient(sock) }
+                }
+            }
+        }
+        while (true) { SystemClock.sleep(60_000L) }
+    }
+
+    private fun handleTouchClient(sock: Socket) {
+        runCatching {
+            sock.tcpNoDelay = true
+            val reader = BufferedReader(InputStreamReader(sock.getInputStream()))
+            val out = PrintWriter(sock.getOutputStream(), true)
+            while (true) {
+                val line = reader.readLine() ?: break
+                if (line == "PING") { out.println("PONG"); continue }
+                processLine(line)
+            }
+        }
+        runCatching { sock.close() }
+    }
+
+    private fun handleInputClient(sock: Socket) {
+        var proc: Process? = null
+        runCatching {
+            sock.tcpNoDelay = true
+            val out = PrintWriter(sock.getOutputStream(), true)
+            val cmd = "pkill -f '[n]exus_grab' 2>/dev/null; " +
+                "if [ -x /data/local/tmp/nexus_grab ]; then /data/local/tmp/nexus_grab; else getevent -l; fi"
+            proc = ProcessBuilder("/system/bin/sh", "-c", cmd).redirectErrorStream(false).start()
+            val reader = BufferedReader(InputStreamReader(proc!!.inputStream))
+            while (!sock.isClosed) {
+                val line = reader.readLine() ?: break
+                out.println(line)
+                if (out.checkError()) break
+            }
+        }
+        runCatching { proc?.destroyForcibly() }
+        runCatching { ProcessBuilder("/system/bin/sh", "-c", "pkill -f '[n]exus_grab' 2>/dev/null").start() }
+        runCatching { sock.close() }
+    }
+
+    private fun processLine(line: String) {
+        val p = line.trim().split(" ")
+        if (p.size < 2) return
+        val id = p[1].toIntOrNull() ?: return
+        when (p[0]) {
+            "D" -> if (p.size >= 4) handleDown(id, p[2].toFloat(), p[3].toFloat())
+            "M" -> if (p.size >= 4) handleMove(id, p[2].toFloat(), p[3].toFloat())
+            "U" -> handleUp(id)
+            "T" -> if (p.size >= 4) {
+                handleDown(id, p[2].toFloat(), p[3].toFloat())
+                SystemClock.sleep(15)
+                handleUp(id)
             }
         }
     }
 
     private fun initInputManager() {
-        val classes = listOf(
-            "android.hardware.input.InputManagerGlobal",
-            "android.hardware.input.InputManager"
-        )
+        val classes = listOf("android.hardware.input.InputManagerGlobal", "android.hardware.input.InputManager")
         for (clsName in classes) {
             try {
                 val cls = Class.forName(clsName)
                 val inst = cls.getMethod("getInstance").invoke(null)
                 val meth = cls.getMethod("injectInputEvent", InputEvent::class.java, Int::class.javaPrimitiveType)
-                imInstance = inst
-                injectMethod = meth
+                imInstance = inst; injectMethod = meth
                 return
             } catch (_: Throwable) {}
         }
     }
 
+    @Synchronized
     private fun handleDown(id: Int, x: Float, y: Float) {
+        if (pointers.containsKey(id)) {
+            handleMove(id, x, y)
+            return
+        }
         val wasEmpty = pointers.isEmpty()
         pointers[id] = floatArrayOf(x, y)
         val now = SystemClock.uptimeMillis()
@@ -64,12 +137,14 @@ object NexusTouchServer {
         dispatch(action, now)
     }
 
+    @Synchronized
     private fun handleMove(id: Int, x: Float, y: Float) {
         val pt = pointers[id] ?: return
         pt[0] = x; pt[1] = y
         dispatch(MotionEvent.ACTION_MOVE, SystemClock.uptimeMillis())
     }
 
+    @Synchronized
     private fun handleUp(id: Int) {
         val idx = pointers.keys.indexOf(id)
         if (idx < 0) return
@@ -88,14 +163,10 @@ object NexusTouchServer {
         var i = 0
         for ((id, xy) in pointers) {
             props[i] = MotionEvent.PointerProperties().apply {
-                this.id = id
-                this.toolType = MotionEvent.TOOL_TYPE_FINGER
+                this.id = id; this.toolType = MotionEvent.TOOL_TYPE_FINGER
             }
             coords[i] = MotionEvent.PointerCoords().apply {
-                this.x = xy[0]
-                this.y = xy[1]
-                this.pressure = 1f
-                this.size = 1f
+                this.x = xy[0]; this.y = xy[1]; this.pressure = 1f; this.size = 1f
             }
             i++
         }

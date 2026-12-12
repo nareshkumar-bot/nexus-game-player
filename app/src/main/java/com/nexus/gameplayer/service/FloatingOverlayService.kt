@@ -1,6 +1,10 @@
 package com.nexus.gameplayer.service
 
 import android.view.Choreographer
+import android.graphics.Path
+import android.animation.ObjectAnimator
+import android.os.BatteryManager
+import android.content.IntentFilter
 
 import android.app.*
 import android.app.usage.UsageEvents
@@ -68,6 +72,12 @@ class FloatingOverlayService : Service() {
     private var lastFrameNs = 0L
     @Volatile private var aimLoopRunning = false
     @Volatile private var isFiring = false
+    private var firePid = -1
+    private var fireStartX = 0f; private var fireStartY = 0f
+    private var fireCurX = 0f; private var fireCurY = 0f
+    private var fireDragActive = false
+    private var touchOverlayView: View? = null
+    private val activeVisualTouches = ConcurrentHashMap<Int, Pair<Float, Float>>()
     @Volatile private var lastRightClickMs = 0L
     private val toggledHoldKeys = ConcurrentHashMap<String, Pair<Int, Pair<Float, Float>>>()
 
@@ -152,35 +162,30 @@ class FloatingOverlayService : Service() {
                         stepY = euroDy * curveMult * (vNode.sensY / 120f) * boost
                     }
 
-                    viewCurX += stepX
-                    viewCurY += stepY
-
-                    val minCamX = b.width() * 0.50f
-                    val maxCamX = b.width() - 25f
-                    val minCamY = 25f
-                    val maxCamY = b.height() - 25f
-
-                    if (viewCurX < minCamX || viewCurX > maxCamX || viewCurY < minCamY || viewCurY > maxCamY) {
-                        if (isFiring) {
-                            // While firing, keep finger down inside full right-half without mid-spray lift
-                            viewCurX = viewCurX.coerceIn(minCamX, maxCamX)
-                            viewCurY = viewCurY.coerceIn(minCamY, maxCamY)
+                    if (isFiring && fireDragActive && firePid >= 0) {
+                        fireCurX = (fireCurX + stepX).coerceIn(b.width() * 0.45f, b.width() - 20f)
+                        fireCurY = (fireCurY + stepY).coerceIn(20f, b.height() - 20f)
+                        val ix = fireCurX.toInt(); val iy = fireCurY.toInt()
+                        if (ix != lastSentViewX || iy != lastSentViewY) {
+                            lastSentViewX = ix; lastSentViewY = iy
+                            InputInjector.move(firePid, fireCurX, fireCurY)
+                        }
+                    } else {
+                        if (!viewDown) ensureViewFingerDown()
+                        viewCurX += stepX; viewCurY += stepY
+                        val dist = kotlin.math.hypot((viewCurX - cx).toDouble(), (viewCurY - cy).toDouble()).toFloat()
+                        if (dist > 60f) {
+                            InputInjector.up(1, viewCurX, viewCurY)
+                            viewCurX = cx + stepX.coerceIn(-40f, 40f); viewCurY = cy + stepY.coerceIn(-40f, 40f)
+                            InputInjector.down(1, cx, cy)
+                            lastSentViewX = viewCurX.toInt(); lastSentViewY = viewCurY.toInt()
+                            InputInjector.move(1, viewCurX, viewCurY)
+                        } else {
                             val ix = viewCurX.toInt(); val iy = viewCurY.toInt()
                             if (ix != lastSentViewX || iy != lastSentViewY) {
                                 lastSentViewX = ix; lastSentViewY = iy
                                 InputInjector.move(1, viewCurX, viewCurY)
                             }
-                        } else {
-                            InputInjector.up(1, viewCurX, viewCurY)
-                            viewCurX = cx; viewCurY = cy
-                            lastSentViewX = cx.toInt(); lastSentViewY = cy.toInt()
-                            InputInjector.down(1, cx, cy)
-                        }
-                    } else {
-                        val ix = viewCurX.toInt(); val iy = viewCurY.toInt()
-                        if (ix != lastSentViewX || iy != lastSentViewY) {
-                            lastSentViewX = ix; lastSentViewY = iy
-                            InputInjector.move(1, viewCurX, viewCurY)
                         }
                     }
                 }
@@ -255,7 +260,7 @@ class FloatingOverlayService : Service() {
             val top = getForegroundPackage()
             val matchedGame = GameStorage.loadGames(this@FloatingOverlayService).firstOrNull { it.packageName == top }
             if (matchedGame != null) {
-                if (!isOverlayVisible || gamePkg != matchedGame.packageName) activateForGame(matchedGame.name, matchedGame.packageName) else if (NexusAdbManager.getInstance(this@FloatingOverlayService).isConnected && !NexusAdbManager.getInstance(this@FloatingOverlayService).isListening) startInputCapture()
+                if (!isOverlayVisible || gamePkg != matchedGame.packageName) activateForGame(matchedGame.name, matchedGame.packageName) else if (NexusAdbManager.getInstance(this@FloatingOverlayService).isEngineReady && !NexusAdbManager.getInstance(this@FloatingOverlayService).isListening) startInputCapture()
             } else if (top != null && isOverlayVisible) {
                 val ignored = top == packageName || top.contains("systemui") || top.contains("permission") ||
                     top.contains("honeyboard") || top.contains("inputmethod") || top.contains("gboard") || top.contains("gamehome") || top.contains("gametools")
@@ -274,7 +279,7 @@ class FloatingOverlayService : Service() {
         startForegroundNotif("Nexus Engine Running • Auto-detect active")
         val reqPkg = intent?.getStringExtra("GAME_PKG")
         val reqName = intent?.getStringExtra("GAME_NAME")
-        if (!reqPkg.isNullOrBlank() && !reqName.isNullOrBlank()) activateForGame(reqName, reqPkg)
+        if (!reqPkg.isNullOrBlank() && !reqName.isNullOrBlank()) { activateForGame(reqName, reqPkg); if (intent.getBooleanExtra("SHOW_LAUNCH_ANIM", false)) showLaunchAnimation(reqName) }
         handler.removeCallbacks(watchRunnable); handler.postDelayed(watchRunnable, 1000L)
         handler.removeCallbacks(joyLoop); handler.postDelayed(joyLoop, 130L)
         return START_STICKY
@@ -344,7 +349,7 @@ class FloatingOverlayService : Service() {
         hideAllOverlays(killRemote = false)
         gameName = name; gamePkg = pkg; isOverlayVisible = true; isViewLocked = false; isFiring = false; stopAimLoop()
         ActiveGameState.currentPkg = gamePkg; ActiveGameState.cachedNodes = OverlayPrefs.loadNodes(this, gamePkg); ActiveGameState.isRunning = true
-        val adbReady = NexusAdbManager.getInstance(this).isConnected
+        val adbReady = NexusAdbManager.getInstance(this).isEngineReady
         if (!adbReady) {
             startForegroundNotif("ADB Not Connected • Enable Wireless Debugging")
             showEdgeTab()
@@ -353,7 +358,7 @@ class FloatingOverlayService : Service() {
         }
         startForegroundNotif("Playing $gameName • ADB Active")
         InputInjector.attachAdb(this)
-        loadCachedSettings(); showEdgeTab(); showNexusCursor(); refreshKeymapHud()
+        loadCachedSettings(); showEdgeTab(); showNexusCursor(); refreshKeymapHud(); refreshTouchOverlay()
         handler.postDelayed({ startInputCapture() }, 300L)
     }
 
@@ -373,7 +378,7 @@ class FloatingOverlayService : Service() {
                     }
                     return@startInputListener
                 }
-                handler.post { fpsView?.text = " KEY: $key ${if (isDown) "DN" else "UP"} " }
+                
                 if (isDown) {
                     if (!heldKeys.add(key)) return@startInputListener
                     updateJoystickContinuous()
@@ -461,12 +466,10 @@ class FloatingOverlayService : Service() {
         val viewNode = nodes.firstOrNull { it.kind == "VIEW" }
         if (viewNode != null && keysMatch(viewNode.label, keyName)) { toggleMouseLock(); return }
         if (viewNode != null && viewNode.resetViewKey != "Empty" && keysMatch(viewNode.resetViewKey, keyName)) { resetViewFinger(); return }
-
         if (!isViewLocked) {
             if (keyName == "Mouse-R") { lastRightClickMs = System.currentTimeMillis(); return }
             if (keyName == "Mouse-L") { InputInjector.down(2, cursorX, cursorY); return }
         }
-
         val macro = nodes.firstOrNull { it.kind == "MACRO" && keysMatch(it.label, keyName) }
         if (macro != null) {
             macroExec.execute {
@@ -478,46 +481,45 @@ class FloatingOverlayService : Service() {
             }
             return
         }
-
         val m = nodes.firstOrNull { it.kind != "JOYSTICK" && it.kind != "VIEW" && keysMatch(it.label, keyName) } ?: return
-        if (isViewLocked) ensureViewFingerDown()
-        if (isViewLocked && keyName == "Mouse-L") isFiring = true
-
+        val cx = m.x + 67f; val cy = m.y + 67f
+        val pid = 5 + (abs(keyName.hashCode()) % 4)
+        val b = wm.maximumWindowMetrics.bounds
         if (m.resetView) resetViewFinger()
         if (m.resetJoy) resetJoystickFinger()
         if (m.switchMouse) toggleMouseLock()
-
-        val cx = m.x + 67f; val cy = m.y + 67f
-        val pid = 5 + (abs(keyName.hashCode()) % 4)
-        val dur = m.tapDuration.toLong().coerceIn(15L, 500L)
-        val interval = m.tapInterval.toLong().coerceIn(15L, 500L)
-
+        if (isViewLocked && keyName == "Mouse-L" && m.touchMode == "Press") {
+            isFiring = true; firePid = pid; fireStartX = cx; fireStartY = cy; fireCurX = cx; fireCurY = cy
+            if (cx > b.width() * 0.45f) {
+                fireDragActive = true
+                if (viewDown) { viewDown = false; InputInjector.up(1, viewCurX, viewCurY) }
+                lastSentViewX = cx.toInt(); lastSentViewY = cy.toInt()
+            } else {
+                fireDragActive = false; ensureViewFingerDown()
+            }
+            activeKeyCoords[keyName] = cx to cy; InputInjector.down(pid, cx, cy); return
+        }
+        val dur = m.tapDuration.toLong().coerceIn(0L, 500L)
+        val interval = m.tapInterval.toLong().coerceIn(10L, 500L)
         when {
             m.kind == "SWIPE" -> InputInjector.injectSwipe(cx, cy, m.endX + 36f, m.endY + 36f, m.swipeSpeed)
-            m.touchMode == "Tap" || m.touchMode == "Down/Up Tap" -> macroExec.execute {
-                InputInjector.down(pid, cx, cy); Thread.sleep(dur); InputInjector.up(pid, cx, cy)
-            }
-            m.touchMode == "Up Trigger" -> { /* fires on key up */ }
+            m.touchMode == "Tap" -> macroExec.execute { if (dur > 0L) Thread.sleep(dur); InputInjector.down(pid, cx, cy); Thread.sleep(28L); InputInjector.up(pid, cx, cy) }
+            m.touchMode == "Down/Up Tap" -> macroExec.execute { InputInjector.down(pid, cx, cy); Thread.sleep(dur.coerceAtLeast(25L)); InputInjector.up(pid, cx, cy) }
+            m.touchMode == "Up Trigger" -> {}
             m.touchMode == "Crazy Tap" -> macroExec.execute {
+                val holdMs = dur.coerceIn(10L, 120L)
                 while (heldKeys.contains(keyName)) {
-                    InputInjector.down(pid, cx, cy); Thread.sleep(dur); InputInjector.up(pid, cx, cy)
+                    InputInjector.down(pid, cx, cy); Thread.sleep(holdMs); InputInjector.up(pid, cx, cy)
                     if (!heldKeys.contains(keyName)) break
                     Thread.sleep(interval)
                 }
             }
             m.touchMode == "Hold" -> {
                 val existing = toggledHoldKeys.remove(keyName)
-                if (existing != null) {
-                    InputInjector.up(existing.first, existing.second.first, existing.second.second)
-                } else {
-                    toggledHoldKeys[keyName] = pid to (cx to cy)
-                    InputInjector.down(pid, cx, cy)
-                }
+                if (existing != null) InputInjector.up(existing.first, existing.second.first, existing.second.second)
+                else { toggledHoldKeys[keyName] = pid to (cx to cy); InputInjector.down(pid, cx, cy) }
             }
-            else -> {
-                activeKeyCoords[keyName] = cx to cy
-                InputInjector.down(pid, cx, cy)
-            }
+            else -> { activeKeyCoords[keyName] = cx to cy; InputInjector.down(pid, cx, cy) }
         }
     }
 
@@ -545,32 +547,28 @@ class FloatingOverlayService : Service() {
     }
 
     private fun handleKeyUp(keyName: String) {
-        if (keyName == "Mouse-L") isFiring = false
         if (!isViewLocked) {
             if (keyName == "Mouse-R") { lastRightClickMs = System.currentTimeMillis(); return }
             if (keyName == "Mouse-L") { InputInjector.up(2, cursorX, cursorY); return }
         }
-        val coords = activeKeyCoords.remove(keyName)
-        if (coords != null) {
-            val pid = 5 + (abs(keyName.hashCode()) % 4)
-            InputInjector.up(pid, coords.first, coords.second)
+        activeKeyCoords.remove(keyName)?.let { InputInjector.up(5 + (abs(keyName.hashCode()) % 4), it.first, it.second) }
+        if (keyName == "Mouse-L") {
+            val wasDrag = fireDragActive; isFiring = false; fireDragActive = false; firePid = -1
+            if (wasDrag && isViewLocked) ensureViewFingerDown()
         }
         val m = ActiveGameState.cachedNodes.firstOrNull { it.kind != "JOYSTICK" && it.kind != "VIEW" && keysMatch(it.label, keyName) } ?: return
         if (m.touchMode == "Down/Up Tap" || m.touchMode == "Up Trigger") {
-            val cx = m.x + 67f; val cy = m.y + 67f
-            val pid = 5 + (abs(keyName.hashCode()) % 4)
-            val dur = m.tapDuration.toLong().coerceIn(15L, 500L)
-            macroExec.execute {
-                InputInjector.down(pid, cx, cy); Thread.sleep(dur); InputInjector.up(pid, cx, cy)
-            }
+            val cx = m.x + 67f; val cy = m.y + 67f; val pid = 5 + (abs(keyName.hashCode()) % 4)
+            val dur = m.tapDuration.toLong().coerceIn(20L, 400L)
+            macroExec.execute { InputInjector.down(pid, cx, cy); Thread.sleep(dur); InputInjector.up(pid, cx, cy) }
         }
     }
 
     private fun hideAllOverlays(killRemote: Boolean = true) {
         isOverlayVisible = false; isViewLocked = false; isFiring = false; stopAimLoop(); heldKeys.clear()
         ActiveGameState.isRunning = false; NexusAdbManager.getInstance(this).stopKeyListener(killRemote)
-        listOf(edgeTab, sidebarView, popupView, editorOverlay, crosshairView, cursorView, cursorHider, lockBadge, fpsView, timerView, lockView, keymapHudView).forEach { it?.let { v -> runCatching { wm.removeView(v) } } }
-        edgeTab = null; sidebarView = null; popupView = null; editorOverlay = null; crosshairView = null; cursorView = null; cursorHider = null; lockBadge = null; fpsView = null; timerView = null; lockView = null; keymapHudView = null
+        listOf(edgeTab, sidebarView, popupView, editorOverlay, crosshairView, cursorView, cursorHider, lockBadge, fpsView, timerView, lockView, keymapHudView, touchOverlayView).forEach { it?.let { v -> runCatching { wm.removeView(v) } } }
+        edgeTab = null; sidebarView = null; popupView = null; editorOverlay = null; crosshairView = null; cursorView = null; cursorHider = null; lockBadge = null; fpsView = null; timerView = null; lockView = null; keymapHudView = null; touchOverlayView = null
         startForegroundNotif("Nexus Engine Standby • Launch any added game")
     }
 
@@ -623,6 +621,7 @@ class FloatingOverlayService : Service() {
             "Recoil" -> openRecoilPopup()
             "FPS Monitor" -> toggleBadge(true)
             "Game Timer" -> toggleBadge(false)
+            "Keymap Slots" -> openKeymapSlots()
             "Settings" -> openBasicSettings()
             "Touch Lock" -> showTouchLock()
             "RAM Boost" -> runRamBoost(silent = false)
@@ -647,7 +646,7 @@ class FloatingOverlayService : Service() {
         if (lockView != null) return
         val v = TextView(this).apply {
             text = "TOUCH LOCKED\n(Double Tap to Unlock)"; gravity = Gravity.CENTER; setTextColor(Color.WHITE); setBackgroundColor(Color.parseColor("#B3000000"))
-            var lastTap = 0L; setOnClickListener { val now = System.currentTimeMillis(); if (now - lastTap < 400) { runCatching { wm.removeView(lockView) }; lockView = null; keymapHudView = null }; lastTap = now }
+            var lastTap = 0L; setOnClickListener { val now = System.currentTimeMillis(); if (now - lastTap < 400) { runCatching { wm.removeView(lockView) }; lockView = null; keymapHudView = null; touchOverlayView = null }; lastTap = now }
         }
         lockView = v; wm.addView(v, WindowManager.LayoutParams(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, 0, PixelFormat.TRANSLUCENT))
     }
@@ -695,6 +694,65 @@ class FloatingOverlayService : Service() {
         runCatching { wm.addView(cv, cp) }
     }
 
+    private fun refreshTouchOverlay() {
+        val show = getSharedPreferences("nexus_settings", MODE_PRIVATE).getBoolean("show_touch", false)
+        if (!show || !isOverlayVisible) {
+            InputInjector.onTouchVisual = null; activeVisualTouches.clear()
+            touchOverlayView?.let { runCatching { wm.removeView(it) } }; touchOverlayView = null; return
+        }
+        if (touchOverlayView == null) {
+            val v = object : View(this) {
+                private val outer = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#8800D2FF"); style = Paint.Style.STROKE; strokeWidth = 4f }
+                private val inner = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#CC00D2FF"); style = Paint.Style.FILL }
+                override fun onDraw(canvas: Canvas) { activeVisualTouches.values.forEach { (x, y) -> canvas.drawCircle(x, y, 28f, outer); canvas.drawCircle(x, y, 10f, inner) } }
+            }
+            val b = wm.maximumWindowMetrics.bounds
+            val tp = WindowManager.LayoutParams(b.width(), b.height(), WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS, PixelFormat.TRANSLUCENT).apply {
+                gravity = Gravity.TOP or Gravity.START; x = 0; y = 0; layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS; fitInsetsTypes = 0; fitInsetsSides = 0
+            }
+            touchOverlayView = v; runCatching { wm.addView(v, tp) }
+        }
+        InputInjector.onTouchVisual = { action, id, x, y ->
+            if (action == 2) activeVisualTouches.remove(id) else activeVisualTouches[id] = x to y
+            handler.post { touchOverlayView?.invalidate() }
+        }
+    }
+
+    private fun openKeymapSlots() {
+        popupView?.let { runCatching { wm.removeView(it) } }; popupView = null
+        val panel = KeymapSlotsPanel.build(this, gamePkg, onApplied = { ActiveGameState.cachedNodes = OverlayPrefs.loadNodes(this, gamePkg); refreshKeymapHud() }) {
+            popupView?.let { runCatching { wm.removeView(it) } }; popupView = null
+        }
+        popupView = panel
+        val b = wm.maximumWindowMetrics.bounds
+        val p = WindowManager.LayoutParams(b.width(), b.height(), WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS, PixelFormat.TRANSLUCENT).apply {
+            gravity = Gravity.TOP or Gravity.START; x = 0; y = 0; layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS; fitInsetsTypes = 0; fitInsetsSides = 0
+        }
+        wm.addView(panel, p); bringCursorToTop()
+    }
+
+    private fun showLaunchAnimation(name: String) {
+        handler.post {
+            runCatching {
+                val box = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; setPadding(52, 32, 52, 28)
+                    background = GradientDrawable().apply { setColor(Color.parseColor("#F00B1120")); setStroke(4, Color.parseColor("#00D2FF")); cornerRadius = 38f }
+                    alpha = 0f; scaleX = 0.82f; scaleY = 0.82f
+                }
+                box.addView(TextView(this).apply { text = "⚡ NEXUS ENGINE ACTIVATED"; setTextColor(Color.parseColor("#00D2FF")); textSize = 16f; setTypeface(null, Typeface.BOLD) })
+                box.addView(TextView(this).apply { text = "$name  •  0ms ULTRA TOUCH READY"; setTextColor(Color.WHITE); textSize = 12f; setPadding(0, 8, 0, 16) })
+                val barBg = FrameLayout(this).apply { background = GradientDrawable().apply { setColor(Color.parseColor("#1E293B")); cornerRadius = 12f }; layoutParams = LinearLayout.LayoutParams(480, 12) }
+                val barFill = View(this).apply { background = GradientDrawable().apply { setColor(Color.parseColor("#00D2FF")); cornerRadius = 12f }; layoutParams = FrameLayout.LayoutParams(480, 12); pivotX = 0f; scaleX = 0f }
+                barBg.addView(barFill); box.addView(barBg)
+                val lp = WindowManager.LayoutParams(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE, PixelFormat.TRANSLUCENT).apply { gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; y = 95 }
+                wm.addView(box, lp)
+                box.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(350L).start()
+                ObjectAnimator.ofFloat(barFill, "scaleX", 0f, 1f).setDuration(2500L).start()
+                handler.postDelayed({ box.animate().alpha(0f).translationY(-40f).setDuration(400L).withEndAction { runCatching { wm.removeView(box) } }.start() }, 2600L)
+            }
+        }
+    }
+
     private fun openBasicSettings() {
         popupView?.let { runCatching { wm.removeView(it) } }; popupView = null
         val panel = BasicSettingsPanel.build(this, onChanged = { applySettingsLive() }) {
@@ -716,7 +774,7 @@ class FloatingOverlayService : Service() {
     }
 
     private fun refreshKeymapHud() {
-        keymapHudView?.let { runCatching { wm.removeView(it) } }; keymapHudView = null
+        keymapHudView?.let { runCatching { wm.removeView(it) } }; keymapHudView = null; touchOverlayView = null
         val alphaPct = getSharedPreferences("nexus_settings", MODE_PRIVATE).getInt("keymap_alpha", 0)
         if (alphaPct <= 0 || !isOverlayVisible) return
         val nodes = ActiveGameState.cachedNodes
@@ -764,6 +822,7 @@ class FloatingOverlayService : Service() {
 
     private fun openKeymapEditor() {
         if (editorOverlay != null) return
+        keymapHudView?.let { runCatching { wm.removeView(it) } }; keymapHudView = null
         val editor = KeymapEditorBuilder.build(this, gamePkg) { editorOverlay?.let { runCatching { wm.removeView(it) } }; editorOverlay = null; heldKeys.clear(); isViewLocked = false; isFiring = false; stopAimLoop(); ActiveGameState.cachedNodes = OverlayPrefs.loadNodes(this, gamePkg); cursorView?.visibility = View.VISIBLE; refreshKeymapHud(); bringCursorToTop() }
         editorOverlay = editor
         editor.fitsSystemWindows = false
@@ -790,27 +849,33 @@ class FloatingOverlayService : Service() {
     private fun toggleBadge(isFps: Boolean) {
         val existing = if (isFps) fpsView else timerView
         if (existing != null) { runCatching { wm.removeView(existing) }; if (isFps) fpsView = null else timerView = null; return }
+        val prefs = getSharedPreferences("nexus_settings", MODE_PRIVATE)
+        val accentHex = prefs.getString("hud_color", "#00D2FF") ?: "#00D2FF"
         val tv = TextView(this).apply {
-            text = if (isFps) " 60 FPS • NEXUS " else " ⏱ 00:00 "; textSize = 11f; setPadding(14, 6, 14, 6)
-            setTextColor(Color.parseColor("#00D2FF"))
-            background = GradientDrawable().apply { setColor(Color.parseColor("#CC181E29")); setStroke(2, Color.parseColor("#00D2FF")); cornerRadius = 18f }
+            text = if (isFps) " 60 FPS • NEXUS " else " ⏱ 00:00 "; textSize = 11f; setPadding(18, 8, 18, 8)
+            setTextColor(Color.parseColor(accentHex)); setTypeface(null, Typeface.BOLD)
+            background = GradientDrawable().apply { setColor(Color.parseColor("#D90F172A")); setStroke(2, Color.parseColor(accentHex)); cornerRadius = 20f }
         }
-        val p = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT
-        ).apply { gravity = Gravity.TOP or Gravity.START; x = 340; y = if (isFps) 20 else 76 }
-        var ix = 0; var iy = 0; var sx = 0f; var sy = 0f
+        val p = WindowManager.LayoutParams(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT).apply { gravity = Gravity.TOP or Gravity.START; x = 340; y = if (isFps) 20 else 76 }
+        var ix = 0; var iy = 0; var sx = 0f; var sy = 0f; var moved = false
         tv.setOnTouchListener { _, e ->
             when (e.action) {
-                MotionEvent.ACTION_DOWN -> { ix = p.x; iy = p.y; sx = e.rawX; sy = e.rawY; true }
-                MotionEvent.ACTION_MOVE -> { p.x = ix + (e.rawX - sx).toInt(); p.y = iy + (e.rawY - sy).toInt(); wm.updateViewLayout(tv, p); true }
+                MotionEvent.ACTION_DOWN -> { ix = p.x; iy = p.y; sx = e.rawX; sy = e.rawY; moved = false; true }
+                MotionEvent.ACTION_MOVE -> { val ddx = e.rawX - sx; val ddy = e.rawY - sy; if (abs(ddx) > 10 || abs(ddy) > 10) moved = true; p.x = ix + ddx.toInt(); p.y = iy + ddy.toInt(); wm.updateViewLayout(tv, p); true }
+                MotionEvent.ACTION_UP -> {
+                    if (isFps && !moved) {
+                        val curMode = (prefs.getInt("hud_mode", 0) + 1) % 3
+                        val cols = listOf("#00D2FF", "#22C55E", "#F59E0B", "#FFFFFF")
+                        val nextCol = if (curMode == 0) cols[(cols.indexOf(prefs.getString("hud_color", "#00D2FF")) + 1) % cols.size] else (prefs.getString("hud_color", "#00D2FF") ?: "#00D2FF")
+                        prefs.edit().putInt("hud_mode", curMode).putString("hud_color", nextCol).apply()
+                        tv.setTextColor(Color.parseColor(nextCol)); tv.background = GradientDrawable().apply { setColor(Color.parseColor("#D90F172A")); setStroke(2, Color.parseColor(nextCol)); cornerRadius = 20f }
+                    }; true
+                }
                 else -> true
             }
         }
-        if (isFps) { fpsView = tv; fpsFrames = 0; fpsLastNs = 0L; Choreographer.getInstance().postFrameCallback(fpsCallback) }
-        else { timerSec = 0; timerView = tv }
-        wm.addView(tv, p)
+        if (isFps) { fpsView = tv; fpsFrames = 0; fpsLastNs = 0L; Choreographer.getInstance().postFrameCallback(fpsCallback) } else { timerSec = 0; timerView = tv }
+        wm.addView(tv, p); bringCursorToTop()
     }
 
 
@@ -824,7 +889,12 @@ class FloatingOverlayService : Service() {
             val diff = frameTimeNanos - fpsLastNs
             if (diff >= 1_000_000_000L) {
                 val fps = (fpsFrames * 1_000_000_000L / diff).toInt()
-                fpsView?.text = " $fps FPS • NEXUS "
+                val hudMode = getSharedPreferences("nexus_settings", MODE_PRIVATE).getInt("hud_mode", 0)
+                    val bat = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+                    val tempC = (bat?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 350) ?: 350) / 10f
+                    val am = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+                    val freeMb = ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }.availMem / (1024 * 1024)
+                    fpsView?.text = when (hudMode) { 1 -> " $fps FPS • ${tempC}°C "; 2 -> " $fps FPS "; else -> " $fps FPS • ${tempC}°C • ${freeMb}MB " }
                 fpsFrames = 0; fpsLastNs = frameTimeNanos
             }
             Choreographer.getInstance().postFrameCallback(this)

@@ -11,6 +11,7 @@ import android.os.Process
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
@@ -48,6 +49,15 @@ class MainActivity : ComponentActivity() {
         setContent {
             var isDarkTheme by remember { mutableStateOf(true) }
             var selectedTab by remember { mutableIntStateOf(0) }
+            var lastBackMs by remember { mutableLongStateOf(0L) }
+            BackHandler {
+                if (selectedTab != 0) selectedTab = 0
+                else {
+                    val now = System.currentTimeMillis()
+                    if (now - lastBackMs < 2000L) finish()
+                    else { lastBackMs = now; Toast.makeText(this@MainActivity, "Press back again to exit Nexus", Toast.LENGTH_SHORT).show() }
+                }
+            }
             var showPicker by remember { mutableStateOf(false) }
             var showActivation by remember { mutableStateOf(false) }
             val games = remember { mutableStateListOf<GameItem>().apply { addAll(GameStorage.loadGames(this@MainActivity)) } }
@@ -86,6 +96,7 @@ class MainActivity : ComponentActivity() {
                                         val svc = Intent(this@MainActivity, FloatingOverlayService::class.java).apply {
                                             putExtra("GAME_NAME", game.name)
                                             putExtra("GAME_PKG", game.packageName)
+                                            putExtra("SHOW_LAUNCH_ANIM", true)
                                         }
                                         startForegroundService(svc)
                                         val launch = packageManager.getLaunchIntentForPackage(game.packageName)
