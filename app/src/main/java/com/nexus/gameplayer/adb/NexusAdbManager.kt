@@ -119,13 +119,24 @@ class NexusAdbManager private constructor(private val appCtx: Context) : AbsAdbC
         Executors.newSingleThreadExecutor().execute {
             runCatching {
                 var reader: BufferedReader? = null
-                runCatching {
-                    val ds = Socket()
-                    ds.connect(InetSocketAddress("127.0.0.1", 27184), 350)
-                    ds.tcpNoDelay = true
-                    daemonInputSock = ds
-                    InputInjector.daemonReady = true
-                    reader = BufferedReader(InputStreamReader(ds.getInputStream()))
+                for (attempt in 1..3) {
+                    val ok = runCatching {
+                        val ds = Socket()
+                        ds.connect(InetSocketAddress("127.0.0.1", 27184), 300)
+                        ds.tcpNoDelay = true
+                        val br = BufferedReader(InputStreamReader(ds.getInputStream()))
+                        ds.soTimeout = 400
+                        val first = br.readLine()
+                        if (first == "READY") {
+                            ds.soTimeout = 0
+                            daemonInputSock = ds
+                            InputInjector.daemonReady = true
+                            reader = br
+                            true
+                        } else { ds.close(); false }
+                    }.getOrDefault(false)
+                    if (ok) break
+                    Thread.sleep(200L)
                 }
                 if (reader == null) {
                     if (!isConnected) { readingKeys = false; return@execute }
@@ -133,7 +144,7 @@ class NexusAdbManager private constructor(private val appCtx: Context) : AbsAdbC
                     keyStream = stream
                     val out = stream.openOutputStream()
                     val cmd = "pkill -f '[n]exus_grab' 2>/dev/null; rm -f /data/local/tmp/nexus_grab; " +
-                        "if [ -f $binPath ]; then cp$binPath /data/local/tmp/nexus_grab 2>/dev/null && chmod 755 /data/local/tmp/nexus_grab && /data/local/tmp/nexus_grab; fi; " +
+                        "if [ -f $binPath ]; then cp $binPath /data/local/tmp/nexus_grab 2>/dev/null && chmod 755 /data/local/tmp/nexus_grab && /data/local/tmp/nexus_grab; fi; " +
                         "getevent -l\n"
                     out.write(cmd.toByteArray())
                     out.flush()

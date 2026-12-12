@@ -35,7 +35,6 @@ object NexusTouchServer {
     }
 
     private fun startDaemonServers() {
-        // 1. Touch Injection TCP Server (127.0.0.1:27183)
         pool.execute {
             runCatching {
                 val ss = ServerSocket(27183, 8, InetAddress.getByName("127.0.0.1")).apply { reuseAddress = true }
@@ -45,7 +44,6 @@ object NexusTouchServer {
                 }
             }
         }
-        // 2. Hardware Input Grab Bridge (127.0.0.1:27184)
         pool.execute {
             runCatching {
                 val ss = ServerSocket(27184, 4, InetAddress.getByName("127.0.0.1")).apply { reuseAddress = true }
@@ -77,6 +75,7 @@ object NexusTouchServer {
         runCatching {
             sock.tcpNoDelay = true
             val out = PrintWriter(sock.getOutputStream(), true)
+            out.println("READY")
             val cmd = "pkill -f '[n]exus_grab' 2>/dev/null; " +
                 "if [ -x /data/local/tmp/nexus_grab ]; then /data/local/tmp/nexus_grab; else getevent -l; fi"
             proc = ProcessBuilder("/system/bin/sh", "-c", cmd).redirectErrorStream(false).start()
@@ -109,13 +108,11 @@ object NexusTouchServer {
     }
 
     private fun initInputManager() {
-        val classes = listOf("android.hardware.input.InputManagerGlobal", "android.hardware.input.InputManager")
-        for (clsName in classes) {
+        for (clsName in listOf("android.hardware.input.InputManagerGlobal", "android.hardware.input.InputManager")) {
             try {
                 val cls = Class.forName(clsName)
-                val inst = cls.getMethod("getInstance").invoke(null)
-                val meth = cls.getMethod("injectInputEvent", InputEvent::class.java, Int::class.javaPrimitiveType)
-                imInstance = inst; injectMethod = meth
+                imInstance = cls.getMethod("getInstance").invoke(null)
+                injectMethod = cls.getMethod("injectInputEvent", InputEvent::class.java, Int::class.javaPrimitiveType)
                 return
             } catch (_: Throwable) {}
         }
@@ -123,17 +120,13 @@ object NexusTouchServer {
 
     @Synchronized
     private fun handleDown(id: Int, x: Float, y: Float) {
-        if (pointers.containsKey(id)) {
-            handleMove(id, x, y)
-            return
-        }
+        if (pointers.containsKey(id)) { handleMove(id, x, y); return }
         val wasEmpty = pointers.isEmpty()
         pointers[id] = floatArrayOf(x, y)
         val now = SystemClock.uptimeMillis()
         if (wasEmpty) downTime = now
         val idx = pointers.keys.indexOf(id)
-        val action = if (wasEmpty) MotionEvent.ACTION_DOWN
-        else MotionEvent.ACTION_POINTER_DOWN or (idx shl MotionEvent.ACTION_POINTER_INDEX_SHIFT)
+        val action = if (wasEmpty) MotionEvent.ACTION_DOWN else MotionEvent.ACTION_POINTER_DOWN or (idx shl MotionEvent.ACTION_POINTER_INDEX_SHIFT)
         dispatch(action, now)
     }
 
@@ -149,8 +142,7 @@ object NexusTouchServer {
         val idx = pointers.keys.indexOf(id)
         if (idx < 0) return
         val now = SystemClock.uptimeMillis()
-        val action = if (pointers.size == 1) MotionEvent.ACTION_UP
-        else MotionEvent.ACTION_POINTER_UP or (idx shl MotionEvent.ACTION_POINTER_INDEX_SHIFT)
+        val action = if (pointers.size == 1) MotionEvent.ACTION_UP else MotionEvent.ACTION_POINTER_UP or (idx shl MotionEvent.ACTION_POINTER_INDEX_SHIFT)
         dispatch(action, now)
         pointers.remove(id)
     }
@@ -162,23 +154,11 @@ object NexusTouchServer {
         val coords = arrayOfNulls<MotionEvent.PointerCoords>(count)
         var i = 0
         for ((id, xy) in pointers) {
-            props[i] = MotionEvent.PointerProperties().apply {
-                this.id = id; this.toolType = MotionEvent.TOOL_TYPE_FINGER
-            }
-            coords[i] = MotionEvent.PointerCoords().apply {
-                this.x = xy[0]; this.y = xy[1]; this.pressure = 1f; this.size = 1f
-            }
+            props[i] = MotionEvent.PointerProperties().apply { this.id = id; this.toolType = MotionEvent.TOOL_TYPE_FINGER }
+            coords[i] = MotionEvent.PointerCoords().apply { this.x = xy[0]; this.y = xy[1]; this.pressure = 1f; this.size = 1f }
             i++
         }
-        val ev = MotionEvent.obtain(
-            downTime, eventTime, action, count, props, coords,
-            0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0
-        )
-        try {
-            injectMethod?.invoke(imInstance, ev, 0)
-        } catch (_: Throwable) {
-        } finally {
-            ev.recycle()
-        }
+        val ev = MotionEvent.obtain(downTime, eventTime, action, count, props, coords, 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0)
+        try { injectMethod?.invoke(imInstance, ev, 0) } catch (_: Throwable) {} finally { ev.recycle() }
     }
 }

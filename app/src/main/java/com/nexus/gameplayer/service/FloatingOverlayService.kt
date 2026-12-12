@@ -275,7 +275,7 @@ class FloatingOverlayService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
-        InputInjector.attachAdb(this)
+        InputInjector.attachAdb(this) { ok -> if (ok) handler.post { com.nexus.gameplayer.adb.AdbState.isActivated = true } }
         startForegroundNotif("Nexus Engine Running • Auto-detect active")
         val reqPkg = intent?.getStringExtra("GAME_PKG")
         val reqName = intent?.getStringExtra("GAME_NAME")
@@ -312,7 +312,7 @@ class FloatingOverlayService : Service() {
             }
         }
         val p = WindowManager.LayoutParams(
-            52, 56, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            ((getSharedPreferences("nexus_settings", MODE_PRIVATE).getInt("cursor_size", 24) * 2.2f).toInt().coerceIn(32, 96)), ((getSharedPreferences("nexus_settings", MODE_PRIVATE).getInt("cursor_size", 24) * 2.4f).toInt().coerceIn(34, 104)), WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
@@ -349,17 +349,23 @@ class FloatingOverlayService : Service() {
         hideAllOverlays(killRemote = false)
         gameName = name; gamePkg = pkg; isOverlayVisible = true; isViewLocked = false; isFiring = false; stopAimLoop()
         ActiveGameState.currentPkg = gamePkg; ActiveGameState.cachedNodes = OverlayPrefs.loadNodes(this, gamePkg); ActiveGameState.isRunning = true
-        val adbReady = NexusAdbManager.getInstance(this).isEngineReady
-        if (!adbReady) {
-            startForegroundNotif("ADB Not Connected • Enable Wireless Debugging")
-            showEdgeTab()
-            Toast.makeText(this, "ADB Not Connected! Enable Wireless Debugging & Activate in Nexus.", Toast.LENGTH_LONG).show()
-            return
+        loadCachedSettings()
+        InputInjector.attachAdb(this) { ok ->
+            val engineOk = ok || NexusAdbManager.getInstance(this).isEngineReady
+            handler.post {
+                if (!isOverlayVisible) return@post
+                if (!engineOk) {
+                    startForegroundNotif("ADB Not Connected • Enable Wireless Debugging")
+                    showEdgeTab()
+                    Toast.makeText(this, "ADB Not Connected! Enable Wireless Debugging & Activate in Nexus.", Toast.LENGTH_LONG).show()
+                    return@post
+                }
+                com.nexus.gameplayer.adb.AdbState.isActivated = true
+                startForegroundNotif("Playing $gameName • Nexus Engine Active")
+                showEdgeTab(); showNexusCursor(); refreshKeymapHud(); refreshTouchOverlay(); bringCursorToTop()
+                startInputCapture()
+            }
         }
-        startForegroundNotif("Playing $gameName • ADB Active")
-        InputInjector.attachAdb(this)
-        loadCachedSettings(); showEdgeTab(); showNexusCursor(); refreshKeymapHud(); refreshTouchOverlay()
-        handler.postDelayed({ startInputCapture() }, 300L)
     }
 
     private fun startInputCapture() {
@@ -710,7 +716,7 @@ class FloatingOverlayService : Service() {
             val tp = WindowManager.LayoutParams(b.width(), b.height(), WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS, PixelFormat.TRANSLUCENT).apply {
                 gravity = Gravity.TOP or Gravity.START; x = 0; y = 0; layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS; fitInsetsTypes = 0; fitInsetsSides = 0
             }
-            touchOverlayView = v; runCatching { wm.addView(v, tp) }
+            touchOverlayView = v; runCatching { wm.addView(v, tp) }; bringCursorToTop()
         }
         InputInjector.onTouchVisual = { action, id, x, y ->
             if (action == 2) activeVisualTouches.remove(id) else activeVisualTouches[id] = x to y
