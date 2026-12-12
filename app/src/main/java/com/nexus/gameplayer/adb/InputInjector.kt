@@ -1,6 +1,7 @@
 package com.nexus.gameplayer.adb
 
 import android.content.Context
+import java.util.Locale
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.io.OutputStream
@@ -108,14 +109,21 @@ object InputInjector {
         }
     }
 
+    private fun fmt(v: Float) = String.format(Locale.US, "%.2f", v)
+
+    fun recenter(pointerId: Int, cx: Float, cy: Float, nx: Float, ny: Float) {
+        onTouchVisual?.invoke(1, pointerId, nx, ny)
+        send("R $pointerId ${fmt(cx)} ${fmt(cy)} ${fmt(nx)} ${fmt(ny)}")
+    }
+
     fun down(pointerId: Int, x: Float, y: Float) {
         onTouchVisual?.invoke(0, pointerId, x, y)
-        send("D $pointerId ${x.toInt()} ${y.toInt()}")
+        send("D $pointerId ${fmt(x)} ${fmt(y)}")
     }
 
     fun move(pointerId: Int, x: Float, y: Float) {
         onTouchVisual?.invoke(1, pointerId, x, y)
-        send("M $pointerId ${x.toInt()} ${y.toInt()}")
+        send("M $pointerId ${fmt(x)} ${fmt(y)}")
     }
 
     fun up(pointerId: Int, x: Float = 0f, y: Float = 0f) {

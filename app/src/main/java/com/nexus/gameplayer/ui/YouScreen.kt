@@ -19,9 +19,11 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nexus.gameplayer.data.VipManager
+import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -31,10 +33,26 @@ fun YouScreen() {
     val ctx = LocalContext.current
     val colors = MaterialTheme.colorScheme
     var profile by remember { mutableStateOf(VipManager.load(ctx)) }
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var showLoginDialog by remember { mutableStateOf(false) }
     var showAdDialog by remember { mutableStateOf(false) }
     var nameInput by remember { mutableStateOf("") }
     var emailInput by remember { mutableStateOf("") }
+
+    LaunchedEffect(profile.vipExpiresAtMs) {
+        while (profile.vipExpiresAtMs > System.currentTimeMillis()) {
+            nowMs = System.currentTimeMillis()
+            delay(1000L)
+        }
+        nowMs = System.currentTimeMillis()
+    }
+
+    val remSec = ((profile.vipExpiresAtMs - nowMs).coerceAtLeast(0L)) / 1000L
+    val isVipLive = remSec > 0L
+    val hrs = remSec / 3600
+    val mins = (remSec % 3600) / 60
+    val secs = remSec % 60
+    val countdownText = String.format(Locale.US, "%02d:%02d:%02d", hrs, mins, secs)
 
     Column(
         modifier = Modifier
@@ -42,56 +60,59 @@ fun YouScreen() {
             .verticalScroll(rememberScrollState())
             .padding(16.dp)
     ) {
-        Text("YOU • NEXUS ACCOUNT", color = Color(0xFF00D2FF), fontSize = 19.sp, fontWeight = FontWeight.ExtraBold)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("YOU • NEXUS ACCOUNT", color = Color(0xFF00D2FF), fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
+            if (isVipLive) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0xFF132A1E))
+                        .border(1.dp, Color(0xFF22C55E), RoundedCornerShape(12.dp))
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                ) {
+                    Icon(Icons.Default.Timer, null, tint = Color(0xFF22C55E), modifier = Modifier.size(14.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("VIP $countdownText", color = Color(0xFF22C55E), fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
+                }
+            }
+        }
         Spacer(Modifier.height(14.dp))
 
         // 1. User Profile / Login Card
-        Card(
-            shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(containerColor = colors.surface),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+        Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = colors.surface), modifier = Modifier.fillMaxWidth()) {
+            Row(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(
-                    modifier = Modifier
-                        .size(54.dp)
-                        .clip(CircleShape)
-                        .background(Brush.linearGradient(listOf(Color(0xFF00D2FF), Color(0xFF7C3AED)))),
+                    modifier = Modifier.size(52.dp).clip(CircleShape).background(Brush.linearGradient(listOf(Color(0xFF00D2FF), Color(0xFF7C3AED)))),
                     contentAlignment = Alignment.Center
-                ) {
-                    Icon(Icons.Default.Person, null, tint = Color.White, modifier = Modifier.size(30.dp))
-                }
-                Spacer(Modifier.width(14.dp))
+                ) { Icon(Icons.Default.Person, null, tint = Color.White, modifier = Modifier.size(28.dp)) }
+                Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(profile.name, color = colors.onSurface, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                        Text(profile.name, color = colors.onSurface, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                         Spacer(Modifier.width(8.dp))
-                        val badgeColor = if (profile.isVipActive) Color(0xFFF59E0B) else Color(0xFF475569)
                         Text(
-                            if (profile.isVipActive) "VIP PRO" else "FREE",
+                            if (isVipLive) "VIP PRO" else "FREE",
                             color = Color.Black, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold,
-                            modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(badgeColor).padding(horizontal = 7.dp, vertical = 2.dp)
+                            modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(if (isVipLive) Color(0xFFF59E0B) else Color(0xFF64748B)).padding(horizontal = 7.dp, vertical = 2.dp)
                         )
                     }
                     Text(profile.email, color = Color(0xFF94A3B8), fontSize = 12.sp)
-                    if (profile.isVipActive && !profile.isLifetimePro) {
-                        Text("VIP Active • ${profile.remainingHours}h remaining", color = Color(0xFF22C55E), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    if (isVipLive) {
+                        Text("Active Time Left: $countdownText", color = Color(0xFF22C55E), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     }
                 }
                 Button(
                     onClick = {
-                        if (profile.isLoggedIn) {
-                            profile = VipManager.signOut(ctx)
-                            Toast.makeText(ctx, "Signed out", Toast.LENGTH_SHORT).show()
-                        } else {
-                            showLoginDialog = true
-                        }
+                        if (profile.isLoggedIn) { profile = VipManager.signOut(ctx); Toast.makeText(ctx, "Signed out", Toast.LENGTH_SHORT).show() }
+                        else showLoginDialog = true
                     },
                     shape = RoundedCornerShape(14.dp),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = if (profile.isLoggedIn) Color(0xFF334155) else Color(0xFF00D2FF))
                 ) {
                     Text(if (profile.isLoggedIn) "LOGOUT" else "LOGIN", color = if (profile.isLoggedIn) Color.White else Color.Black, fontSize = 11.sp, fontWeight = FontWeight.Bold)
@@ -101,7 +122,7 @@ fun YouScreen() {
 
         Spacer(Modifier.height(14.dp))
 
-        // 2. Watch Ads Unlock Premium Card
+        // 2. Watch Ads Unlock 1 Hour VIP Card
         Card(
             shape = RoundedCornerShape(20.dp),
             colors = CardDefaults.cardColors(containerColor = Color(0xFF132238)),
@@ -112,8 +133,8 @@ fun YouScreen() {
                     Icon(Icons.Default.PlayCircle, null, tint = Color(0xFF00D2FF), modifier = Modifier.size(28.dp))
                     Spacer(Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("WATCH AD • UNLOCK 24H VIP", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
-                        Text("Get Ultra Aim Pro, All 5 Slots & Zero Watermark free for 24h", color = Color(0xFF94A3B8), fontSize = 11.sp)
+                        Text("WATCH 1 AD • UNLOCK 1 HOUR VIP", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
+                        Text("1 Ad = +1 Hour Premium (Stack multiple ads to extend time)", color = Color(0xFF94A3B8), fontSize = 11.sp)
                     }
                 }
                 Spacer(Modifier.height(12.dp))
@@ -123,14 +144,14 @@ fun YouScreen() {
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00D2FF))
                 ) {
-                    Text("WATCH REWARD AD (+24H PREMIUM)", color = Color.Black, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                    Text("WATCH REWARD AD (+1 HOUR VIP)", color = Color.Black, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
                 }
             }
         }
 
         Spacer(Modifier.height(14.dp))
 
-        // 3. Buy Premium Plans Card
+        // 3. Affordable VIP Plans (No Lifetime)
         Card(
             shape = RoundedCornerShape(20.dp),
             colors = CardDefaults.cardColors(containerColor = colors.surface),
@@ -138,41 +159,45 @@ fun YouScreen() {
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.Star, null, tint = Color(0xFFF59E0B), modifier = Modifier.size(26.dp))
+                    Icon(Icons.Default.Star, null, tint = Color(0xFFF59E0B), modifier = Modifier.size(24.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("BUY NEXUS PREMIUM", color = Color(0xFFF59E0B), fontSize = 15.sp, fontWeight = FontWeight.ExtraBold)
+                    Text("NEXUS VIP PASS (BUDGET PLANS)", color = Color(0xFFF59E0B), fontSize = 15.sp, fontWeight = FontWeight.ExtraBold)
                 }
                 Spacer(Modifier.height(8.dp))
-                listOf(
-                    "No Ads Forever + Instant Game Launch",
-                    "Cloud Sync for 5 Keymap Slots (Firebase Ready)",
-                    "Pro Headshot Presets & Macro Studio",
-                    "Priority Support & Early Updates"
-                ).forEach { perk ->
-                    Row(modifier = Modifier.padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.CheckCircle, null, tint = Color(0xFF22C55E), modifier = Modifier.size(16.dp))
+                listOf("Ad-Free Experience + Instant Boost Launch", "Cloud Backup for 5 Keymap Slots", "Pro Headshot Presets & Macro Studio").forEach { perk ->
+                    Row(modifier = Modifier.padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.CheckCircle, null, tint = Color(0xFF22C55E), modifier = Modifier.size(15.dp))
                         Spacer(Modifier.width(8.dp))
                         Text(perk, color = colors.onSurface, fontSize = 12.sp)
                     }
                 }
                 Spacer(Modifier.height(12.dp))
+
+                @Composable
+                fun PlanBtn(title: String, price: String, sub: String, highlight: Boolean, mod: Modifier) {
+                    Button(
+                        onClick = { Toast.makeText(ctx, "Selected $title ($price) — Play Billing Ready!", Toast.LENGTH_SHORT).show() },
+                        modifier = mod,
+                        shape = RoundedCornerShape(14.dp),
+                        contentPadding = PaddingValues(vertical = 10.dp, horizontal = 6.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = if (highlight) Color(0xFFF59E0B) else Color(0xFF1E293B))
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(title, color = if (highlight) Color.Black else Color(0xFF94A3B8), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Text(price, color = if (highlight) Color.Black else Color.White, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold)
+                            Text(sub, color = if (highlight) Color(0xFF1E293B) else Color(0xFF22C55E), fontSize = 9.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+                        }
+                    }
+                }
+
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                    Button(
-                        onClick = { Toast.makeText(ctx, "Google Play Billing: Monthly VIP ₹99 — Ready to link Play Console!", Toast.LENGTH_LONG).show() },
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1E293B))
-                    ) {
-                        Text("MONTHLY\n₹99", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    }
-                    Button(
-                        onClick = { Toast.makeText(ctx, "Google Play Billing: Lifetime VIP ₹299 — Ready to link Play Console!", Toast.LENGTH_LONG).show() },
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF59E0B))
-                    ) {
-                        Text("LIFETIME PRO\n₹299", color = Color.Black, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
-                    }
+                    PlanBtn("1 MONTH", "₹19", "Starter", false, Modifier.weight(1f))
+                    PlanBtn("2 MONTHS", "₹35", "Save ₹3", false, Modifier.weight(1f))
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    PlanBtn("3 MONTHS", "₹49", "Save ₹8 • Popular", true, Modifier.weight(1f))
+                    PlanBtn("6 MONTHS", "₹89", "Save ₹25 • Best", false, Modifier.weight(1f))
                 }
             }
         }
@@ -180,24 +205,18 @@ fun YouScreen() {
         Spacer(Modifier.height(14.dp))
 
         // 4. Cloud Keymap Sync Card
-        Card(
-            shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(containerColor = colors.surface),
-            modifier = Modifier.fillMaxWidth()
-        ) {
+        Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = colors.surface), modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Text("CLOUD KEYMAP SYNC", color = Color(0xFF00D2FF), fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 Text("Last Sync: ${profile.lastSyncTime}", color = Color(0xFF94A3B8), fontSize = 11.sp)
                 Spacer(Modifier.height(10.dp))
                 Button(
                     onClick = {
-                        if (!profile.isLoggedIn) {
-                            showLoginDialog = true
-                            Toast.makeText(ctx, "Sign in first to sync your keymap slots!", Toast.LENGTH_SHORT).show()
-                        } else {
+                        if (!profile.isLoggedIn) { showLoginDialog = true; Toast.makeText(ctx, "Sign in first to sync!", Toast.LENGTH_SHORT).show() }
+                        else {
                             val ts = SimpleDateFormat("dd MMM, hh:mm a", Locale.getDefault()).format(Date())
                             profile = VipManager.markSynced(ctx, ts)
-                            Toast.makeText(ctx, "All 5 Keymap Slots backed up to account!", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(ctx, "All 5 Keymap Slots backed up!", Toast.LENGTH_SHORT).show()
                         }
                     },
                     modifier = Modifier.fillMaxWidth(),
@@ -239,13 +258,14 @@ fun YouScreen() {
         AlertDialog(
             onDismissRequest = { showAdDialog = false },
             title = { Text("Reward Ad Ready", fontWeight = FontWeight.Bold) },
-            text = { Text("Complete this reward ad to unlock 24 Hours of Nexus VIP Premium for free!") },
+            text = { Text("Watch this short reward ad to add +1 Hour of Nexus VIP Premium to your timer!") },
             confirmButton = {
                 Button(onClick = {
-                    profile = VipManager.unlockViaAd(ctx, 24)
+                    profile = VipManager.unlockViaAd(ctx, 1)
+                    nowMs = System.currentTimeMillis()
                     showAdDialog = false
-                    Toast.makeText(ctx, "VIP Unlocked for 24 Hours!", Toast.LENGTH_LONG).show()
-                }) { Text("CLAIM +24H VIP") }
+                    Toast.makeText(ctx, "+1 Hour VIP Added!", Toast.LENGTH_LONG).show()
+                }) { Text("CLAIM +1 HOUR VIP") }
             },
             dismissButton = { TextButton(onClick = { showAdDialog = false }) { Text("CLOSE") } }
         )

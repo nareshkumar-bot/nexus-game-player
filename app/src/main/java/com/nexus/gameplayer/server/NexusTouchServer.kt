@@ -99,6 +99,7 @@ object NexusTouchServer {
             "D" -> if (p.size >= 4) handleDown(id, p[2].toFloat(), p[3].toFloat())
             "M" -> if (p.size >= 4) handleMove(id, p[2].toFloat(), p[3].toFloat())
             "U" -> handleUp(id)
+            "R" -> if (p.size >= 6) handleRecenter(id, p[2].toFloat(), p[3].toFloat(), p[4].toFloat(), p[5].toFloat())
             "T" -> if (p.size >= 4) {
                 handleDown(id, p[2].toFloat(), p[3].toFloat())
                 SystemClock.sleep(15)
@@ -135,6 +136,13 @@ object NexusTouchServer {
         val pt = pointers[id] ?: return
         pt[0] = x; pt[1] = y
         dispatch(MotionEvent.ACTION_MOVE, SystemClock.uptimeMillis())
+    }
+
+    @Synchronized
+    private fun handleRecenter(id: Int, cx: Float, cy: Float, nx: Float, ny: Float) {
+        if (pointers.containsKey(id)) handleUp(id)
+        handleDown(id, cx, cy)
+        handleMove(id, nx, ny)
     }
 
     @Synchronized
