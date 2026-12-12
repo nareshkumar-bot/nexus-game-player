@@ -65,6 +65,8 @@ class FloatingOverlayService : Service() {
     private val aimLockObj = Any()
     private var rawAccX = 0f
     private var rawAccY = 0f
+    private var targetViewX = 0f
+    private var targetViewY = 0f
     private var euroDx = 0f
     private var euroDy = 0f
     private var lastSentViewX = Int.MIN_VALUE
@@ -85,7 +87,7 @@ class FloatingOverlayService : Service() {
         if (viewDown) return
         val vNode = ActiveGameState.cachedNodes.firstOrNull { it.kind == "VIEW" } ?: return
         val cx = vNode.x + 67f; val cy = vNode.y + 67f
-        viewCurX = cx; viewCurY = cy; viewDown = true
+        viewCurX = cx; viewCurY = cy; targetViewX = cx; targetViewY = cy; viewDown = true
         lastSentViewX = cx.toInt(); lastSentViewY = cy.toInt()
         InputInjector.down(1, cx, cy)
     }
@@ -114,7 +116,7 @@ class FloatingOverlayService : Service() {
                 aimLoopRunning = false
                 return
             }
-            val dtSec = if (lastFrameNs == 0L) 0.0083f else ((frameTimeNanos - lastFrameNs) / 1_000_000_000f).coerceIn(0.003f, 0.04f)
+            val dtSec = if (lastFrameNs == 0L) 0.0083f else ((frameTimeNanos - lastFrameNs) / 1_000_000_000f).coerceIn(0.003f, 0.035f)
             lastFrameNs = frameTimeNanos
 
             val rdx: Float; val rdy: Float
@@ -123,74 +125,86 @@ class FloatingOverlayService : Service() {
                 rawAccX = 0f; rawAccY = 0f
             }
 
-            if (rdx != 0f || rdy != 0f) {
-                val vNode = ActiveGameState.cachedNodes.firstOrNull { it.kind == "VIEW" }
-                if (vNode != null) {
-                    val b = wm.maximumWindowMetrics.bounds
-                    val cx = vNode.x + 67f; val cy = vNode.y + 67f
-                    if (!viewDown) ensureViewFingerDown()
+            val vNode = ActiveGameState.cachedNodes.firstOrNull { it.kind == "VIEW" }
+            if (vNode != null) {
+                val b = wm.maximumWindowMetrics.bounds
+                val cx = vNode.x + 67f; val cy = vNode.y + 67f
+                if (!viewDown) ensureViewFingerDown()
 
+                if (rdx != 0f || rdy != 0f) {
                     val stepX: Float; val stepY: Float
                     if (!cachedUltraOn) {
-                        // Ultra Smooth OFF -> 100% pure normal raw mouse sensitivity
                         stepX = rdx * (vNode.sensX / 120f)
                         stepY = rdy * (vNode.sensY / 120f)
                     } else {
-                        // Ultra Smooth ON -> VSync One-Euro Filter (0 jitter at slow aim, 0 lag on fast flick)
-                        if (cachedAimDeadzone > 0 && abs(rdx) <= cachedAimDeadzone && abs(rdy) <= cachedAimDeadzone) {
-                            Choreographer.getInstance().postFrameCallback(this)
-                            return
+                        val mag = kotlin.math.hypot(rdx.toDouble(), rdy.toDouble()).toFloat()
+                        if (cachedAimDeadzone > 0 && mag <= cachedAimDeadzone) {
+                            stepX = 0f; stepY = 0f
+                        } else {
+                            val curveMult = when (cachedAimCurve) {
+                                1 -> if (mag < 5f) 0.80f else 1.04f
+                                2 -> if (mag > 11f) 1.24f else 0.98f
+                                else -> 1.0f
+                            }
+                            val boost = (1f + cachedAimOffset / 125f).coerceIn(0.25f, 2.25f)
+                            stepX = rdx * curveMult * (vNode.sensX / 120f) * boost
+                            stepY = rdy * curveMult * (vNode.sensY / 120f) * boost
                         }
-                        val speed = kotlin.math.hypot(rdx.toDouble(), rdy.toDouble()).toFloat() / dtSec
-                        val minCutoff = (12f - (cachedAimSmooth / 100f) * 9.5f).coerceIn(1.8f, 12f)
-                        val beta = 0.015f
-                        val cutoff = minCutoff + beta * speed
-                        val rc = 1f / (2f * Math.PI.toFloat() * cutoff)
-                        val alpha = (dtSec / (dtSec + rc)).coerceIn(0.15f, 1.0f)
+                    }
+                    targetViewX += stepX
+                    targetViewY += stepY
+                }
 
-                        euroDx += alpha * (rdx - euroDx)
-                        euroDy += alpha * (rdy - euroDy)
+                val remX = targetViewX - viewCurX
+                val remY = targetViewY - viewCurY
+                val remDist = kotlin.math.hypot(remX.toDouble(), remY.toDouble()).toFloat()
 
-                        val mag = kotlin.math.hypot(euroDx.toDouble(), euroDy.toDouble()).toFloat()
-                        val curveMult = when (cachedAimCurve) {
-                            1 -> if (mag < 5f) 0.78f else 1.04f
-                            2 -> if (mag > 12f) 1.22f else 0.98f
-                            else -> 1.0f
-                        }
-                        val boost = (1f + cachedAimOffset / 125f).coerceIn(0.2f, 2.2f)
-                        stepX = euroDx * curveMult * (vNode.sensX / 120f) * boost
-                        stepY = euroDy * curveMult * (vNode.sensY / 120f) * boost
+                if (remDist > 0.05f) {
+                    if (!cachedUltraOn || cachedAimSmooth <= 0 || remDist < 0.35f) {
+                        viewCurX = targetViewX
+                        viewCurY = targetViewY
+                    } else {
+                        val baseK = (90f - cachedAimSmooth * 0.78f).coerceIn(18f, 90f)
+                        val flickK = if (remDist > 20f) (remDist - 20f) * 1.7f else 0f
+                        val k = baseK + flickK
+                        val blend = (1.0 - kotlin.math.exp((-dtSec * k).toDouble())).toFloat().coerceIn(0.18f, 1.0f)
+                        viewCurX += remX * blend
+                        viewCurY += remY * blend
                     }
 
-                    if (isFiring && fireDragActive && firePid >= 0) {
-                        fireCurX = (fireCurX + stepX).coerceIn(b.width() * 0.45f, b.width() - 20f)
-                        fireCurY = (fireCurY + stepY).coerceIn(20f, b.height() - 20f)
-                        val ix = fireCurX.toInt(); val iy = fireCurY.toInt()
-                        if (ix != lastSentViewX || iy != lastSentViewY) {
-                            lastSentViewX = ix; lastSentViewY = iy
-                            InputInjector.move(firePid, fireCurX, fireCurY)
-                        }
-                    } else {
-                        if (!viewDown) ensureViewFingerDown()
-                        viewCurX += stepX; viewCurY += stepY
-                        val dist = kotlin.math.hypot((viewCurX - cx).toDouble(), (viewCurY - cy).toDouble()).toFloat()
-                        if (dist > 60f) {
-                            InputInjector.up(1, viewCurX, viewCurY)
-                            viewCurX = cx + stepX.coerceIn(-40f, 40f); viewCurY = cy + stepY.coerceIn(-40f, 40f)
-                            InputInjector.down(1, cx, cy)
-                            lastSentViewX = viewCurX.toInt(); lastSentViewY = viewCurY.toInt()
-                            InputInjector.move(1, viewCurX, viewCurY)
-                        } else {
+                    val minX = b.width() * 0.42f
+                    val maxX = b.width() - 28f
+                    val minY = 28f
+                    val maxY = b.height() - 28f
+
+                    if (viewCurX < minX || viewCurX > maxX || viewCurY < minY || viewCurY > maxY) {
+                        if (isFiring) {
+                            viewCurX = viewCurX.coerceIn(minX, maxX)
+                            viewCurY = viewCurY.coerceIn(minY, maxY)
+                            targetViewX = targetViewX.coerceIn(minX, maxX)
+                            targetViewY = targetViewY.coerceIn(minY, maxY)
                             val ix = viewCurX.toInt(); val iy = viewCurY.toInt()
                             if (ix != lastSentViewX || iy != lastSentViewY) {
                                 lastSentViewX = ix; lastSentViewY = iy
                                 InputInjector.move(1, viewCurX, viewCurY)
                             }
+                        } else {
+                            val leftX = targetViewX - viewCurX
+                            val leftY = targetViewY - viewCurY
+                            InputInjector.up(1, viewCurX, viewCurY)
+                            viewCurX = cx; viewCurY = cy
+                            targetViewX = cx + leftX; targetViewY = cy + leftY
+                            lastSentViewX = cx.toInt(); lastSentViewY = cy.toInt()
+                            InputInjector.down(1, cx, cy)
+                        }
+                    } else {
+                        val ix = viewCurX.toInt(); val iy = viewCurY.toInt()
+                        if (ix != lastSentViewX || iy != lastSentViewY) {
+                            lastSentViewX = ix; lastSentViewY = iy
+                            InputInjector.move(1, viewCurX, viewCurY)
                         }
                     }
                 }
-            } else {
-                euroDx *= 0.5f; euroDy *= 0.5f
             }
             Choreographer.getInstance().postFrameCallback(this)
         }
@@ -479,10 +493,12 @@ class FloatingOverlayService : Service() {
         val macro = nodes.firstOrNull { it.kind == "MACRO" && keysMatch(it.label, keyName) }
         if (macro != null) {
             macroExec.execute {
-                repeat(macro.macroRepeat) {
-                    if (macro.macroTermKey != "Empty" && heldKeys.any { keysMatch(macro.macroTermKey, it) }) return@execute
-                    InputInjector.injectTap(macro.x + 67f, macro.y + 67f)
-                    Thread.sleep(macro.macroDelayMs.toLong())
+                runCatching {
+                    repeat(macro.macroRepeat) {
+                        if (macro.macroTermKey != "Empty" && heldKeys.any { keysMatch(macro.macroTermKey, it) }) return@execute
+                        InputInjector.injectTap(macro.x + 67f, macro.y + 67f)
+                        Thread.sleep(macro.macroDelayMs.toLong().coerceAtLeast(15L))
+                    }
                 }
             }
             return
@@ -490,34 +506,52 @@ class FloatingOverlayService : Service() {
         val m = nodes.firstOrNull { it.kind != "JOYSTICK" && it.kind != "VIEW" && keysMatch(it.label, keyName) } ?: return
         val cx = m.x + 67f; val cy = m.y + 67f
         val pid = 5 + (abs(keyName.hashCode()) % 4)
-        val b = wm.maximumWindowMetrics.bounds
         if (m.resetView) resetViewFinger()
         if (m.resetJoy) resetJoystickFinger()
         if (m.switchMouse) toggleMouseLock()
+
         if (isViewLocked && keyName == "Mouse-L" && m.touchMode == "Press") {
-            isFiring = true; firePid = pid; fireStartX = cx; fireStartY = cy; fireCurX = cx; fireCurY = cy
-            if (cx > b.width() * 0.45f) {
-                fireDragActive = true
-                if (viewDown) { viewDown = false; InputInjector.up(1, viewCurX, viewCurY) }
-                lastSentViewX = cx.toInt(); lastSentViewY = cy.toInt()
-            } else {
-                fireDragActive = false; ensureViewFingerDown()
+            isFiring = true
+            fireDragActive = false
+            // Guarantee VIEW finger is freshly anchored with huge headshot drag runway BEFORE Fire touches down!
+            if (viewNode != null) {
+                val vcx = viewNode.x + 67f; val vcy = viewNode.y + 67f
+                if (!viewDown) {
+                    ensureViewFingerDown()
+                } else if (kotlin.math.hypot((viewCurX - vcx).toDouble(), (viewCurY - vcy).toDouble()) > 110.0) {
+                    InputInjector.up(1, viewCurX, viewCurY)
+                    viewCurX = vcx; viewCurY = vcy; targetViewX = vcx; targetViewY = vcy
+                    lastSentViewX = vcx.toInt(); lastSentViewY = vcy.toInt()
+                    InputInjector.down(1, vcx, vcy)
+                }
             }
-            activeKeyCoords[keyName] = cx to cy; InputInjector.down(pid, cx, cy); return
+            activeKeyCoords[keyName] = cx to cy
+            InputInjector.down(pid, cx, cy)
+            return
         }
+
         val dur = m.tapDuration.toLong().coerceIn(0L, 500L)
         val interval = m.tapInterval.toLong().coerceIn(10L, 500L)
         when {
             m.kind == "SWIPE" -> InputInjector.injectSwipe(cx, cy, m.endX + 36f, m.endY + 36f, m.swipeSpeed)
-            m.touchMode == "Tap" -> macroExec.execute { if (dur > 0L) Thread.sleep(dur); InputInjector.down(pid, cx, cy); Thread.sleep(28L); InputInjector.up(pid, cx, cy) }
-            m.touchMode == "Down/Up Tap" -> macroExec.execute { InputInjector.down(pid, cx, cy); Thread.sleep(dur.coerceAtLeast(25L)); InputInjector.up(pid, cx, cy) }
+            m.touchMode == "Tap" -> macroExec.execute {
+                runCatching {
+                    if (dur > 0L) Thread.sleep(dur)
+                    InputInjector.down(pid, cx, cy); Thread.sleep(28L); InputInjector.up(pid, cx, cy)
+                }
+            }
+            m.touchMode == "Down/Up Tap" -> macroExec.execute {
+                runCatching { InputInjector.down(pid, cx, cy); Thread.sleep(dur.coerceAtLeast(25L)); InputInjector.up(pid, cx, cy) }
+            }
             m.touchMode == "Up Trigger" -> {}
             m.touchMode == "Crazy Tap" -> macroExec.execute {
-                val holdMs = dur.coerceIn(10L, 120L)
-                while (heldKeys.contains(keyName)) {
-                    InputInjector.down(pid, cx, cy); Thread.sleep(holdMs); InputInjector.up(pid, cx, cy)
-                    if (!heldKeys.contains(keyName)) break
-                    Thread.sleep(interval)
+                runCatching {
+                    val holdMs = dur.coerceIn(12L, 80L)
+                    while (heldKeys.contains(keyName) && isOverlayVisible) {
+                        InputInjector.down(pid, cx, cy); Thread.sleep(holdMs); InputInjector.up(pid, cx, cy)
+                        if (!heldKeys.contains(keyName)) break
+                        Thread.sleep(interval)
+                    }
                 }
             }
             m.touchMode == "Hold" -> {
@@ -559,14 +593,13 @@ class FloatingOverlayService : Service() {
         }
         activeKeyCoords.remove(keyName)?.let { InputInjector.up(5 + (abs(keyName.hashCode()) % 4), it.first, it.second) }
         if (keyName == "Mouse-L") {
-            val wasDrag = fireDragActive; isFiring = false; fireDragActive = false; firePid = -1
-            if (wasDrag && isViewLocked) ensureViewFingerDown()
+            isFiring = false; fireDragActive = false; firePid = -1
         }
         val m = ActiveGameState.cachedNodes.firstOrNull { it.kind != "JOYSTICK" && it.kind != "VIEW" && keysMatch(it.label, keyName) } ?: return
         if (m.touchMode == "Down/Up Tap" || m.touchMode == "Up Trigger") {
             val cx = m.x + 67f; val cy = m.y + 67f; val pid = 5 + (abs(keyName.hashCode()) % 4)
             val dur = m.tapDuration.toLong().coerceIn(20L, 400L)
-            macroExec.execute { InputInjector.down(pid, cx, cy); Thread.sleep(dur); InputInjector.up(pid, cx, cy) }
+            macroExec.execute { runCatching { InputInjector.down(pid, cx, cy); Thread.sleep(dur); InputInjector.up(pid, cx, cy) } }
         }
     }
 
