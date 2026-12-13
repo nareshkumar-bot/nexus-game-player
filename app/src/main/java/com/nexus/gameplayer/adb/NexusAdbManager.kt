@@ -124,7 +124,7 @@ class NexusAdbManager private constructor(private val appCtx: Context) : AbsAdbC
         Executors.newSingleThreadExecutor().execute {
             runCatching {
                 var reader: BufferedReader? = null
-                for (attempt in 1..3) {
+                if (InputInjector.daemonReady) for (attempt in 1..3) {
                     val ok = runCatching {
                         val ds = Socket()
                         ds.connect(InetSocketAddress("127.0.0.1", 27184), 300)
@@ -148,9 +148,9 @@ class NexusAdbManager private constructor(private val appCtx: Context) : AbsAdbC
                     val stream = openStream("shell:")
                     keyStream = stream
                     val out = stream.openOutputStream()
-                    val cmd = "pkill -f '[n]exus_grab' 2>/dev/null; rm -f /data/local/tmp/nexus_grab; " +
-                        "if [ -f $binPath ]; then cp $binPath /data/local/tmp/nexus_grab 2>/dev/null && chmod 755 /data/local/tmp/nexus_grab && /data/local/tmp/nexus_grab; fi; " +
-                        "getevent -l\n"
+                    val cmd = "pkill -f '[n]exus_grab' 2>/dev/null; sleep 0.08; rm -f /data/local/tmp/nexus_grab; " +
+                        "if [ -f \"$binPath\" ]; then cp -f \"$binPath\" /data/local/tmp/nexus_grab 2>/dev/null && chmod 755 /data/local/tmp/nexus_grab && exec /data/local/tmp/nexus_grab; fi; " +
+                        "exec getevent -l\n"
                     out.write(cmd.toByteArray())
                     out.flush()
                     reader = BufferedReader(InputStreamReader(stream.openInputStream()))

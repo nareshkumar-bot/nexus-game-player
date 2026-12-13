@@ -1,5 +1,8 @@
 package com.nexus.gameplayer.service
 
+import android.graphics.Rect
+import android.os.Build
+import android.util.DisplayMetrics
 import android.view.Choreographer
 import android.view.animation.OvershootInterpolator
 import android.view.animation.AccelerateInterpolator
@@ -145,7 +148,7 @@ class FloatingOverlayService : Service() {
 
             val vNode = ActiveGameState.cachedNodes.firstOrNull { it.kind == "VIEW" }
             if (vNode != null) {
-                val b = wm.maximumWindowMetrics.bounds
+                val b = screenBounds()
                 val cx = vNode.x + 67f; val cy = vNode.y + 67f
                 if (!viewDown) {
                     viewCurX = cx; viewCurY = cy; targetViewX = cx; targetViewY = cy; viewDown = true
@@ -327,9 +330,20 @@ class FloatingOverlayService : Service() {
         return false
     }
 
+    private fun screenBounds(): Rect {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            screenBounds()
+        } else {
+            val dm = DisplayMetrics()
+            @Suppress("DEPRECATION")
+            wm.defaultDisplay.getRealMetrics(dm)
+            Rect(0, 0, dm.widthPixels, dm.heightPixels)
+        }
+    }
+
     private fun showNexusCursor() {
         if (cursorView != null) return
-        val b = wm.maximumWindowMetrics.bounds
+        val b = screenBounds()
         cursorX = b.width() / 2f; cursorY = b.height() / 2f
         val cv = object : View(this) {
             private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#00D2FF"); style = Paint.Style.FILL }
@@ -350,9 +364,8 @@ class FloatingOverlayService : Service() {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-            fitInsetsTypes = 0
-            fitInsetsSides = 0
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) { layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) { layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) { fitInsetsTypes = 0; fitInsetsSides = 0 }
             x = cursorX.toInt(); y = cursorY.toInt()
         }
         cursorView = cv; cursorParams = p; wm.addView(cv, p)
@@ -427,7 +440,7 @@ class FloatingOverlayService : Service() {
                 }
             },
             onMouseMove = { dx, dy ->
-                val b = wm.maximumWindowMetrics.bounds
+                val b = screenBounds()
                 if (!isViewLocked) {
                     if (abs(dx) > 100 || abs(dy) > 100) return@startInputListener
                     if (System.currentTimeMillis() - lastRightClickMs < 35L) return@startInputListener
@@ -481,7 +494,7 @@ class FloatingOverlayService : Service() {
         }
         handler.post {
             if (!isViewLocked) {
-                val b = wm.maximumWindowMetrics.bounds
+                val b = screenBounds()
                 cursorX = b.width() / 2f; cursorY = b.height() / 2f
                 cursorParams?.let { it.x = cursorX.toInt(); it.y = cursorY.toInt(); cursorView?.let { v -> runCatching { wm.updateViewLayout(v, it) } } }
             }
@@ -749,7 +762,7 @@ class FloatingOverlayService : Service() {
     private fun showCrosshair() {
         crosshairView?.let { it.styleIndex = chStyle; it.crosshairColor = chColor; it.invalidate(); bringCursorToTop(); return }
         val cv = CrosshairView(this, chStyle, chColor); crosshairView = cv
-        val b = wm.maximumWindowMetrics.bounds
+        val b = screenBounds()
         val sz = 120
         val p = WindowManager.LayoutParams(
             sz, sz,
@@ -760,8 +773,8 @@ class FloatingOverlayService : Service() {
             gravity = Gravity.TOP or Gravity.START
             x = (b.width() - sz) / 2
             y = (b.height() - sz) / 2
-            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-            fitInsetsTypes = 0; fitInsetsSides = 0
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) { layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) { layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) { fitInsetsTypes = 0; fitInsetsSides = 0 }
         }
         wm.addView(cv, p)
         bringCursorToTop()
@@ -786,9 +799,9 @@ class FloatingOverlayService : Service() {
                 private val inner = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#CC00D2FF"); style = Paint.Style.FILL }
                 override fun onDraw(canvas: Canvas) { activeVisualTouches.values.forEach { (x, y) -> canvas.drawCircle(x, y, 28f, outer); canvas.drawCircle(x, y, 10f, inner) } }
             }
-            val b = wm.maximumWindowMetrics.bounds
+            val b = screenBounds()
             val tp = WindowManager.LayoutParams(b.width(), b.height(), WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS, PixelFormat.TRANSLUCENT).apply {
-                gravity = Gravity.TOP or Gravity.START; x = 0; y = 0; layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS; fitInsetsTypes = 0; fitInsetsSides = 0
+                gravity = Gravity.TOP or Gravity.START; x = 0; y = 0; if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) { layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) { layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES }; if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) { fitInsetsTypes = 0; fitInsetsSides = 0 }
             }
             touchOverlayView = v; runCatching { wm.addView(v, tp) }; bringCursorToTop()
         }
@@ -825,13 +838,13 @@ class FloatingOverlayService : Service() {
             onChanged = { applyFpsStyle() }
         ) { popupView?.let { runCatching { wm.removeView(it) } }; popupView = null }
         popupView = panel
-        val b = wm.maximumWindowMetrics.bounds
+        val b = screenBounds()
         val p = WindowManager.LayoutParams(
             b.width(), b.height(),
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
-        ).apply { gravity = Gravity.TOP or Gravity.START; x = 0; y = 0; layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS; fitInsetsTypes = 0; fitInsetsSides = 0 }
+        ).apply { gravity = Gravity.TOP or Gravity.START; x = 0; y = 0; if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) { layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) { layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES }; if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) { fitInsetsTypes = 0; fitInsetsSides = 0 } }
         wm.addView(panel, p); bringCursorToTop()
     }
 
@@ -841,9 +854,9 @@ class FloatingOverlayService : Service() {
             popupView?.let { runCatching { wm.removeView(it) } }; popupView = null
         }
         popupView = panel
-        val b = wm.maximumWindowMetrics.bounds
+        val b = screenBounds()
         val p = WindowManager.LayoutParams(b.width(), b.height(), WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS, PixelFormat.TRANSLUCENT).apply {
-            gravity = Gravity.TOP or Gravity.START; x = 0; y = 0; layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS; fitInsetsTypes = 0; fitInsetsSides = 0
+            gravity = Gravity.TOP or Gravity.START; x = 0; y = 0; if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) { layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) { layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES }; if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) { fitInsetsTypes = 0; fitInsetsSides = 0 }
         }
         wm.addView(panel, p); bringCursorToTop()
     }
@@ -851,7 +864,7 @@ class FloatingOverlayService : Service() {
     private fun showLaunchAnimation(name: String) {
         handler.post {
             runCatching {
-                val b = wm.maximumWindowMetrics.bounds
+                val b = screenBounds()
                 val card = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
                     setPadding(56, 36, 56, 32)
@@ -889,7 +902,7 @@ class FloatingOverlayService : Service() {
                     WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                     WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                     PixelFormat.TRANSLUCENT
-                ).apply { gravity = Gravity.CENTER; layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS }
+                ).apply { gravity = Gravity.CENTER; if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) { layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) { layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES } }
                 wm.addView(card, lp)
 
                 // Phase 1: Pop up into center
@@ -917,7 +930,7 @@ class FloatingOverlayService : Service() {
             popupView?.let { runCatching { wm.removeView(it) } }; popupView = null
         }
         popupView = panel
-        val b = wm.maximumWindowMetrics.bounds
+        val b = screenBounds()
         val p = WindowManager.LayoutParams(
             b.width(), b.height(),
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
@@ -925,8 +938,8 @@ class FloatingOverlayService : Service() {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START; x = 0; y = 0
-            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-            fitInsetsTypes = 0; fitInsetsSides = 0
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) { layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) { layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) { fitInsetsTypes = 0; fitInsetsSides = 0 }
         }
         wm.addView(panel, p); bringCursorToTop()
     }
@@ -951,7 +964,7 @@ class FloatingOverlayService : Service() {
                 }
             }
         }.apply { alpha = alphaPct / 100f }
-        val b = wm.maximumWindowMetrics.bounds
+        val b = screenBounds()
         val hp = WindowManager.LayoutParams(
             b.width(), b.height(),
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
@@ -959,8 +972,8 @@ class FloatingOverlayService : Service() {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START; x = 0; y = 0
-            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-            fitInsetsTypes = 0; fitInsetsSides = 0
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) { layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) { layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) { fitInsetsTypes = 0; fitInsetsSides = 0 }
         }
         keymapHudView = hud
         runCatching { wm.addView(hud, hp) }
@@ -985,7 +998,7 @@ class FloatingOverlayService : Service() {
         editorOverlay = editor
         editor.fitsSystemWindows = false
         editor.setPadding(0, 0, 0, 0)
-        val b = wm.maximumWindowMetrics.bounds
+        val b = screenBounds()
         val p = WindowManager.LayoutParams(
             b.width(), b.height(),
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
@@ -997,9 +1010,8 @@ class FloatingOverlayService : Service() {
         ).apply {
             gravity = Gravity.TOP or Gravity.START
             x = 0; y = 0
-            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-            fitInsetsTypes = 0
-            fitInsetsSides = 0
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) { layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) { layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) { fitInsetsTypes = 0; fitInsetsSides = 0 }
         }
         wm.addView(editor, p); bringCursorToTop()
     }

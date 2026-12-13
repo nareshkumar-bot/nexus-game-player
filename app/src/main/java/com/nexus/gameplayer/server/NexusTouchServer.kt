@@ -14,16 +14,20 @@ import java.net.Socket
 import java.util.concurrent.Executors
 
 object NexusTouchServer {
+    private const val PROTO = "PONG_V3"
     private val pointers = LinkedHashMap<Int, FloatArray>()
     private var downTime = 0L
     private var imInstance: Any? = null
     private var injectMethod: Method? = null
+    private var daemonTag = ""
     private val pool = Executors.newCachedThreadPool()
 
     @JvmStatic
     fun main(args: Array<String>) {
         initInputManager()
-        if (args.contains("--daemon")) {
+        val dIdx = args.indexOf("--daemon")
+        if (dIdx >= 0) {
+            daemonTag = args.getOrNull(dIdx + 1) ?: ""
             startDaemonServers()
             return
         }
@@ -63,8 +67,15 @@ object NexusTouchServer {
             val out = PrintWriter(sock.getOutputStream(), true)
             while (true) {
                 val line = reader.readLine() ?: break
-                if (line == "PING") { out.println("PONG"); continue }
-                processLine(line)
+                when (line) {
+                    "PING" -> out.println("$PROTO $daemonTag")
+                    "QUIT" -> {
+                        runCatching { ProcessBuilder("/system/bin/sh", "-c", "pkill -f '[n]exus_grab' 2>/dev/null").start() }
+                        runCatching { sock.close() }
+                        System.exit(0)
+                    }
+                    else -> processLine(line)
+                }
             }
         }
         runCatching { sock.close() }
@@ -76,8 +87,8 @@ object NexusTouchServer {
             sock.tcpNoDelay = true
             val out = PrintWriter(sock.getOutputStream(), true)
             out.println("READY")
-            val cmd = "pkill -f '[n]exus_grab' 2>/dev/null; " +
-                "if [ -x /data/local/tmp/nexus_grab ]; then /data/local/tmp/nexus_grab; else getevent -l; fi"
+            val cmd = "pkill -f '[n]exus_grab' 2>/dev/null; sleep 0.08; " +
+                "if [ -x /data/local/tmp/nexus_grab ]; then exec /data/local/tmp/nexus_grab; else exec getevent -l; fi"
             proc = ProcessBuilder("/system/bin/sh", "-c", cmd).redirectErrorStream(false).start()
             val reader = BufferedReader(InputStreamReader(proc!!.inputStream))
             while (!sock.isClosed) {
