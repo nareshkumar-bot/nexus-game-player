@@ -38,6 +38,7 @@ import kotlin.math.abs
 
 class FloatingOverlayService : Service() {
     private lateinit var wm: WindowManager
+    private fun safeAddView(v: View, lp: WindowManager.LayoutParams) { runCatching { wm.addView(v, lp) } }
     private var edgeTab: View? = null
     private var sidebarView: View? = null
     private var popupView: View? = null
@@ -399,7 +400,7 @@ class FloatingOverlayService : Service() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) { fitInsetsTypes = 0; fitInsetsSides = 0 }
             x = cursorX.toInt(); y = cursorY.toInt()
         }
-        cursorView = cv; cursorParams = p; runCatching { wm.addView(cv, p) }
+        cursorView = cv; cursorParams = p; runCatching { safeAddView(cv, p) }
     }
 
     private fun setSystemCursorHidden(hide: Boolean) {
@@ -413,7 +414,7 @@ class FloatingOverlayService : Service() {
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
                 PixelFormat.TRANSLUCENT
             )
-            cursorHider = hider; runCatching { wm.addView(hider, p) }
+            cursorHider = hider; safeAddView(hider, p)
         } else if (!hide && cursorHider != null) {
             runCatching { wm.removeView(cursorHider) }; cursorHider = null
         }
@@ -537,7 +538,7 @@ class FloatingOverlayService : Service() {
                 if (lockBadge == null) {
                     val tv = TextView(this).apply { text = " 🎯 AIM LOCK ON "; textSize = 10f; setTextColor(Color.WHITE); setBackgroundColor(Color.parseColor("#CC7C3AED")) }
                     lockBadge = tv
-                    runCatching { wm.addView(tv, WindowManager.LayoutParams(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE, PixelFormat.TRANSLUCENT) }.apply { gravity = Gravity.TOP or Gravity.END; x = 18; y = 16 })
+                    safeAddView(tv, WindowManager.LayoutParams(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE, PixelFormat.TRANSLUCENT).apply { gravity = Gravity.TOP or Gravity.END; x = 18; y = 16 })
                 }
             } else {
                 lockBadge?.let { runCatching { wm.removeView(it) } }; lockBadge = null
@@ -714,14 +715,14 @@ class FloatingOverlayService : Service() {
                 else -> false
             }
         }
-        edgeTab = wrap; runCatching { wm.addView(wrap, p) }; bringCursorToTop()
+        edgeTab = wrap; runCatching { safeAddView(wrap, p) }; bringCursorToTop()
     }
 
     private fun toggleSidebar() {
         if (sidebarView != null) { runCatching { wm.removeView(sidebarView) }; sidebarView = null; return }
         val card = SidebarCardBuilder.build(this, gameName, ::handleToolAction) { toggleSidebar() }
         sidebarView = card
-        runCatching { wm.addView(card, WindowManager.LayoutParams(740, WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL, PixelFormat.TRANSLUCENT) }.apply { gravity = Gravity.CENTER_VERTICAL or Gravity.START; x = 36 })
+        safeAddView(card, WindowManager.LayoutParams(740, WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL, PixelFormat.TRANSLUCENT).apply { gravity = Gravity.CENTER_VERTICAL or Gravity.START; x = 36 })
         bringCursorToTop()
     }
 
@@ -751,7 +752,7 @@ class FloatingOverlayService : Service() {
         val sb = SeekBar(this).apply { max = 100; progress = cur; setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener { override fun onProgressChanged(s: SeekBar?, v: Int, f: Boolean) { lbl.text = "RECOIL CONTROL: $v"; OverlayPrefs.setRecoil(this@FloatingOverlayService, v) }; override fun onStartTrackingTouch(s: SeekBar?) {}; override fun onStopTrackingTouch(s: SeekBar?) {} }) }
         val done = TextView(this).apply { text = "DONE"; gravity = Gravity.CENTER; setTextColor(Color.WHITE); setPadding(0, 16, 0, 16); background = GradientDrawable().apply { setColor(Color.parseColor("#3485FF")); cornerRadius = 20f }; setOnClickListener { popupView?.let { runCatching { wm.removeView(it) } }; popupView = null } }
         box.addView(lbl); box.addView(sb); box.addView(done); popupView = box
-        runCatching { wm.addView(box, WindowManager.LayoutParams(620, WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL, PixelFormat.TRANSLUCENT) }.apply { gravity = Gravity.CENTER })
+        safeAddView(box, WindowManager.LayoutParams(620, WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL, PixelFormat.TRANSLUCENT).apply { gravity = Gravity.CENTER })
     }
 
     private fun showTouchLock() {
@@ -760,7 +761,7 @@ class FloatingOverlayService : Service() {
             text = "TOUCH LOCKED\n(Double Tap to Unlock)"; gravity = Gravity.CENTER; setTextColor(Color.WHITE); setBackgroundColor(Color.parseColor("#B3000000"))
             var lastTap = 0L; setOnClickListener { val now = System.currentTimeMillis(); if (now - lastTap < 400) { runCatching { wm.removeView(lockView) }; lockView = null; keymapHudView = null; touchOverlayView = null }; lastTap = now }
         }
-        lockView = v; runCatching { wm.addView(v, WindowManager.LayoutParams(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, 0, PixelFormat.TRANSLUCENT) })
+        lockView = v; safeAddView(v, WindowManager.LayoutParams(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, 0, PixelFormat.TRANSLUCENT))
     }
 
     private fun openCrosshairPicker() {
@@ -790,7 +791,7 @@ class FloatingOverlayService : Service() {
         btnRow.addView(pill("OFF", "#EF4444") { crosshairView?.let { runCatching { wm.removeView(it) } }; crosshairView = null; popupView?.let { runCatching { wm.removeView(it) } }; popupView = null })
         btnRow.addView(pill("DONE", "#3485FF") { popupView?.let { runCatching { wm.removeView(it) } }; popupView = null })
         box.addView(btnRow); popupView = box
-        runCatching { wm.addView(box, WindowManager.LayoutParams(700, WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL, PixelFormat.TRANSLUCENT) }.apply { gravity = Gravity.CENTER }); bringCursorToTop()
+        safeAddView(box, WindowManager.LayoutParams(700, WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL, PixelFormat.TRANSLUCENT).apply { gravity = Gravity.CENTER }); bringCursorToTop()
     }
 
     private fun showCrosshair() {
@@ -810,7 +811,7 @@ class FloatingOverlayService : Service() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) { layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) { layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) { fitInsetsTypes = 0; fitInsetsSides = 0 }
         }
-        runCatching { wm.addView(cv, p) }
+        runCatching { safeAddView(cv, p) }
         bringCursorToTop()
     }
 
@@ -818,7 +819,7 @@ class FloatingOverlayService : Service() {
         val cv = cursorView ?: return
         val cp = cursorParams ?: return
         runCatching { wm.removeView(cv) }
-        runCatching { wm.addView(cv, cp) }
+        runCatching { safeAddView(cv, cp) }
     }
 
     private fun refreshTouchOverlay() {
@@ -837,7 +838,7 @@ class FloatingOverlayService : Service() {
             val tp = WindowManager.LayoutParams(b.width(), b.height(), WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS, PixelFormat.TRANSLUCENT).apply {
                 gravity = Gravity.TOP or Gravity.START; x = 0; y = 0; if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) { layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) { layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES }; if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) { fitInsetsTypes = 0; fitInsetsSides = 0 }
             }
-            touchOverlayView = v; runCatching { wm.addView(v, tp) }; bringCursorToTop()
+            touchOverlayView = v; runCatching { safeAddView(v, tp) }; bringCursorToTop()
         }
         InputInjector.onTouchVisual = { action, id, x, y ->
             if (action == 2) activeVisualTouches.remove(id) else activeVisualTouches[id] = x to y
@@ -879,7 +880,7 @@ class FloatingOverlayService : Service() {
             WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
         ).apply { gravity = Gravity.TOP or Gravity.START; x = 0; y = 0; if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) { layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) { layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES }; if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) { fitInsetsTypes = 0; fitInsetsSides = 0 } }
-        runCatching { wm.addView(panel, p) }; bringCursorToTop()
+        safeAddView(panel, p); bringCursorToTop()
     }
 
     private fun openKeymapSlots() {
@@ -892,7 +893,7 @@ class FloatingOverlayService : Service() {
         val p = WindowManager.LayoutParams(b.width(), b.height(), WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS, PixelFormat.TRANSLUCENT).apply {
             gravity = Gravity.TOP or Gravity.START; x = 0; y = 0; if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) { layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) { layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES }; if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) { fitInsetsTypes = 0; fitInsetsSides = 0 }
         }
-        runCatching { wm.addView(panel, p) }; bringCursorToTop()
+        safeAddView(panel, p); bringCursorToTop()
     }
 
     private fun showLaunchAnimation(name: String) {
@@ -937,7 +938,7 @@ class FloatingOverlayService : Service() {
                     WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                     PixelFormat.TRANSLUCENT
                 ).apply { gravity = Gravity.CENTER; if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) { layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) { layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES } }
-                runCatching { wm.addView(card, lp) }
+                runCatching { safeAddView(card, lp) }
 
                 // Phase 1: Pop up into center
                 card.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f).setDuration(380L).setInterpolator(OvershootInterpolator(1.2f)).start()
@@ -975,7 +976,7 @@ class FloatingOverlayService : Service() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) { layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) { layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) { fitInsetsTypes = 0; fitInsetsSides = 0 }
         }
-        runCatching { wm.addView(panel, p) }; bringCursorToTop()
+        safeAddView(panel, p); bringCursorToTop()
     }
 
     private fun refreshKeymapHud() {
@@ -1010,7 +1011,7 @@ class FloatingOverlayService : Service() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) { fitInsetsTypes = 0; fitInsetsSides = 0 }
         }
         keymapHudView = hud
-        runCatching { wm.addView(hud, hp) }
+        runCatching { safeAddView(hud, hp) }
         bringCursorToTop()
     }
 
@@ -1047,7 +1048,7 @@ class FloatingOverlayService : Service() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) { layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) { layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) { fitInsetsTypes = 0; fitInsetsSides = 0 }
         }
-        runCatching { wm.addView(editor, p) }; bringCursorToTop()
+        safeAddView(editor, p); bringCursorToTop()
     }
 
     private fun toggleBadge(isFps: Boolean) {
@@ -1079,7 +1080,7 @@ class FloatingOverlayService : Service() {
             }
         }
         if (isFps) { fpsView = tv; fpsFrames = 0; fpsLastNs = 0L; Choreographer.getInstance().postFrameCallback(fpsCallback) } else { timerSec = 0; timerView = tv }
-        runCatching { wm.addView(tv, p) }; bringCursorToTop()
+        runCatching { safeAddView(tv, p) }; bringCursorToTop()
     }
 
 
@@ -1156,7 +1157,7 @@ class FloatingOverlayService : Service() {
                                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE, PixelFormat.TRANSLUCENT
                             ).apply { gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; y = 90 }
-                            runCatching { wm.addView(banner, bp) }
+                            safeAddView(banner, bp)
                             banner.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(250).withEndAction {
                                 handler.postDelayed({
                                     banner.animate().alpha(0f).setDuration(300).withEndAction { runCatching { wm.removeView(banner) } }.start()
