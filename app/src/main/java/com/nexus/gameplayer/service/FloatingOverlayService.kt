@@ -377,7 +377,7 @@ class FloatingOverlayService : Service() {
 
     private fun screenBounds(): Rect {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            screenBounds()
+            wm.maximumWindowMetrics.bounds
         } else {
             val dm = DisplayMetrics()
             @Suppress("DEPRECATION")
