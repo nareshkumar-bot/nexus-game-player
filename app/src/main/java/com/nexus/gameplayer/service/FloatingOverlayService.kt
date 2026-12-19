@@ -3,6 +3,8 @@ package com.nexus.gameplayer.service
 import android.graphics.Rect
 import android.os.Build
 import android.util.DisplayMetrics
+import android.hardware.display.DisplayManager
+import android.view.Display
 import android.view.Choreographer
 import android.view.animation.OvershootInterpolator
 import android.view.animation.AccelerateInterpolator
@@ -209,7 +211,7 @@ class FloatingOverlayService : Service() {
 
                     // Full-screen uninterrupted runway (zero nearby button presses since ACTION_MOVE never clicks!)
                     val minX = 24f; val maxX = b.width() - 24f
-                    val minY = 24f; val maxY = b.height() - 24f
+                    val minY = 24f; val maxY = b.height() - (if (activeDisplayId != Display.DEFAULT_DISPLAY) 88f else 24f)
 
                     if (viewCurX < minX || viewCurX > maxX || viewCurY < minY || viewCurY > maxY) {
                         val dStepX = (viewCurX - prevX).coerceIn(-120f, 120f)
@@ -330,6 +332,23 @@ class FloatingOverlayService : Service() {
         return false
     }
 
+    private var activeDisplayId = Display.DEFAULT_DISPLAY
+
+    private fun refreshDisplayWindowManager() {
+        val dm = getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
+        val ext = dm.displays.firstOrNull {
+            it.displayId != Display.DEFAULT_DISPLAY && it.state == Display.STATE_ON
+        }
+        val targetId = ext?.displayId ?: Display.DEFAULT_DISPLAY
+        activeDisplayId = targetId
+        wm = if (ext != null) {
+            createDisplayContext(ext).getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        } else {
+            getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        }
+        InputInjector.setDisplayId(targetId)
+    }
+
     private fun screenBounds(): Rect {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             screenBounds()
@@ -392,6 +411,7 @@ class FloatingOverlayService : Service() {
         hideAllOverlays(killRemote = false)
         gameName = name; gamePkg = pkg; isOverlayVisible = true; isViewLocked = false; isFiring = false; stopAimLoop()
         ActiveGameState.currentPkg = gamePkg; ActiveGameState.cachedNodes = OverlayPrefs.loadNodes(this, gamePkg); ActiveGameState.isRunning = true
+        refreshDisplayWindowManager()
         loadCachedSettings()
         InputInjector.attachAdb(this) { ok ->
             val engineOk = ok || NexusAdbManager.getInstance(this).isEngineReady
@@ -405,6 +425,7 @@ class FloatingOverlayService : Service() {
                 }
                 com.nexus.gameplayer.adb.AdbState.isActivated = true
                 startForegroundNotif("Playing $gameName • Nexus Engine Active")
+                InputInjector.setDisplayId(activeDisplayId)
                 showEdgeTab(); showNexusCursor(); refreshKeymapHud(); refreshTouchOverlay(); bringCursorToTop()
                 startInputCapture()
             }
@@ -445,7 +466,8 @@ class FloatingOverlayService : Service() {
                     if (abs(dx) > 100 || abs(dy) > 100) return@startInputListener
                     if (System.currentTimeMillis() - lastRightClickMs < 35L) return@startInputListener
                     cursorX = (cursorX + dx * cachedMouseSens).coerceIn(0f, b.width().toFloat())
-                    cursorY = (cursorY + dy * cachedMouseSens).coerceIn(0f, b.height().toFloat())
+                    val dexSafeY = if (activeDisplayId != Display.DEFAULT_DISPLAY) 64f else 0f
+                    cursorY = (cursorY + dy * cachedMouseSens).coerceIn(0f, (b.height() - dexSafeY).coerceAtLeast(100f))
                     if (heldKeys.contains("Mouse-L")) {
                         InputInjector.move(2, cursorX, cursorY)
                     }

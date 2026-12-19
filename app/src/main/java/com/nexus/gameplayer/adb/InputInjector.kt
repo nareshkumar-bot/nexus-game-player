@@ -158,6 +158,8 @@ object InputInjector {
         send("R $pointerId ${fmt(cx)} ${fmt(cy)} ${fmt(nx)} ${fmt(ny)}")
     }
 
+    fun setDisplayId(displayId: Int) = send("S $displayId")
+
     fun down(pointerId: Int, x: Float, y: Float) {
         onTouchVisual?.invoke(0, pointerId, x, y)
         send("D $pointerId ${fmt(x)} ${fmt(y)}")

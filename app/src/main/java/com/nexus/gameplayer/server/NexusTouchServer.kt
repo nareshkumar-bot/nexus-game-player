@@ -19,6 +19,8 @@ object NexusTouchServer {
     private var downTime = 0L
     private var imInstance: Any? = null
     private var injectMethod: Method? = null
+    private var setDisplayIdMethod: Method? = null
+    @Volatile private var targetDisplayId = 0
     private var daemonTag = ""
     private val pool = Executors.newCachedThreadPool()
 
@@ -110,6 +112,7 @@ object NexusTouchServer {
             "D" -> if (p.size >= 4) handleDown(id, p[2].toFloat(), p[3].toFloat())
             "M" -> if (p.size >= 4) handleMove(id, p[2].toFloat(), p[3].toFloat())
             "U" -> handleUp(id)
+            "S" -> targetDisplayId = id
             "R" -> if (p.size >= 6) handleRecenter(id, p[2].toFloat(), p[3].toFloat(), p[4].toFloat(), p[5].toFloat())
             "T" -> if (p.size >= 4) {
                 handleDown(id, p[2].toFloat(), p[3].toFloat())
@@ -125,6 +128,7 @@ object NexusTouchServer {
                 val cls = Class.forName(clsName)
                 imInstance = cls.getMethod("getInstance").invoke(null)
                 injectMethod = cls.getMethod("injectInputEvent", InputEvent::class.java, Int::class.javaPrimitiveType)
+                setDisplayIdMethod = runCatching { MotionEvent::class.java.getMethod("setDisplayId", Int::class.javaPrimitiveType) }.getOrNull()
                 return
             } catch (_: Throwable) {}
         }
@@ -178,6 +182,7 @@ object NexusTouchServer {
             i++
         }
         val ev = MotionEvent.obtain(downTime, eventTime, action, count, props, coords, 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0)
+        if (targetDisplayId != 0) runCatching { setDisplayIdMethod?.invoke(ev, targetDisplayId) }
         try { injectMethod?.invoke(imInstance, ev, 0) } catch (_: Throwable) {} finally { ev.recycle() }
     }
 }
