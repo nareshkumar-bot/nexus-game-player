@@ -162,10 +162,17 @@ class FloatingOverlayService : Service() {
                 val nowMs = System.currentTimeMillis()
                 if (rdx != 0f || rdy != 0f) {
                     lastAimInputMs = nowMs
+                    val cfg = cachedSensCfg
+                    val sxScale = (cfg.sensX / 100f) * cachedDpiScale
+                    val syScale = (cfg.sensY / 100f) * cachedDpiScale
+                    val rawMag = kotlin.math.hypot(rdx.toDouble(), rdy.toDouble()).toFloat()
+                    val accelMult = if (cfg.accelerationEnabled && rawMag > 4f) {
+                        (1f + ((rawMag - 4f) / 35f) * (cfg.accelerationCurve - 1f)).coerceIn(1f, 2.5f)
+                    } else 1f
                     val stepX: Float; val stepY: Float
-                    if (!cachedUltraOn) {
-                        stepX = rdx * (vNode.sensX / 120f)
-                        stepY = rdy * (vNode.sensY / 120f)
+                    if (!cachedUltraOn && !cfg.smoothMovement) {
+                        stepX = rdx * (vNode.sensX / 120f) * sxScale * accelMult
+                        stepY = rdy * (vNode.sensY / 120f) * syScale * accelMult
                     } else {
                         val mag = kotlin.math.hypot(rdx.toDouble(), rdy.toDouble()).toFloat()
                         if (cachedAimDeadzone > 0 && mag <= cachedAimDeadzone) {
@@ -177,8 +184,8 @@ class FloatingOverlayService : Service() {
                                 else -> 1.0f
                             }
                             val boost = (1f + cachedAimOffset / 125f).coerceIn(0.25f, 2.25f)
-                            stepX = rdx * curveMult * (vNode.sensX / 120f) * boost
-                            stepY = rdy * curveMult * (vNode.sensY / 120f) * boost
+                            stepX = rdx * curveMult * (vNode.sensX / 120f) * boost * sxScale * accelMult
+                            stepY = rdy * curveMult * (vNode.sensY / 120f) * boost * syScale * accelMult
                         }
                     }
                     targetViewX += stepX
@@ -256,6 +263,9 @@ class FloatingOverlayService : Service() {
 
     private fun loadCachedSettings() {
         val prefs = getSharedPreferences("nexus_settings", MODE_PRIVATE)
+        cachedCursorStyle = prefs.getInt("cursor_style", 0)
+        cachedSensCfg = com.nexus.gameplayer.data.SensitivityPrefs.load(this)
+        cachedDpiScale = (resources.displayMetrics.densityDpi / 420f).coerceIn(0.65f, 1.85f)
         cachedMouseSens = prefs.getFloat("mouse_sens", 1.5f)
         cachedPollMs = prefs.getLong("poll_ms", 4L)
         cachedUltraOn = prefs.getBoolean("ultra_smooth", true)
@@ -310,7 +320,7 @@ class FloatingOverlayService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        wm = getSystemService(WINDOW_SERVICE) as WindowManager
+        if (!::wm.isInitialized) wm = getSystemService(WINDOW_SERVICE) as WindowManager
         InputInjector.attachAdb(this) { ok -> if (ok) handler.post { com.nexus.gameplayer.adb.AdbState.isActivated = true } }
         startForegroundNotif("Nexus Engine Running • Auto-detect active")
         val reqPkg = intent?.getStringExtra("GAME_PKG")
@@ -382,7 +392,7 @@ class FloatingOverlayService : Service() {
             private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; style = Paint.Style.STROKE; strokeWidth = 3f }
             private val path = Path().apply { moveTo(4f, 4f); lineTo(4f, 44f); lineTo(16f, 34f); lineTo(26f, 48f); lineTo(33f, 44f); lineTo(23f, 30f); lineTo(38f, 30f); close() }
             override fun onDraw(c: Canvas) {
-                val st = getSharedPreferences("nexus_settings", MODE_PRIVATE).getInt("cursor_style", 0)
+                val st = cachedCursorStyle
                 fill.color = when (st) { 1 -> Color.parseColor("#22C55E"); 2 -> Color.parseColor("#EF4444"); 3 -> Color.WHITE; else -> Color.parseColor("#00D2FF") }
                 c.save(); c.scale(width / 52f, height / 56f); c.drawPath(path, fill); c.drawPath(path, stroke); c.restore()
             }
@@ -478,9 +488,10 @@ class FloatingOverlayService : Service() {
                 if (!isViewLocked) {
                     if (abs(dx) > 100 || abs(dy) > 100) return@startInputListener
                     if (System.currentTimeMillis() - lastRightClickMs < 35L) return@startInputListener
-                    cursorX = (cursorX + dx * cachedMouseSens).coerceIn(0f, b.width().toFloat())
+                    val ptrMult = (cachedSensCfg.pointerSpeed / 50f).coerceIn(0.2f, 2.5f) * cachedMouseSens
+                    cursorX = (cursorX + dx * ptrMult).coerceIn(0f, b.width().toFloat())
                     val dexSafeY = if (activeDisplayId != Display.DEFAULT_DISPLAY) 64f else 0f
-                    cursorY = (cursorY + dy * cachedMouseSens).coerceIn(0f, (b.height() - dexSafeY).coerceAtLeast(100f))
+                    cursorY = (cursorY + dy * ptrMult).coerceIn(0f, (b.height() - dexSafeY).coerceAtLeast(100f))
                     if (heldKeys.contains("Mouse-L")) {
                         InputInjector.move(2, cursorX, cursorY)
                     }
@@ -1172,5 +1183,5 @@ class FloatingOverlayService : Service() {
         }
     }
 
-    override fun onDestroy() { super.onDestroy(); handler.removeCallbacks(watchRunnable); handler.removeCallbacks(joyLoop); hideAllOverlays() }
+    override fun onDestroy() { super.onDestroy(); handler.removeCallbacks(watchRunnable); handler.removeCallbacks(joyLoop); stopAimLoop(); runCatching { Choreographer.getInstance().removeFrameCallback(fpsCallback) }; InputInjector.onTouchVisual = null; hideAllOverlays() }
 }
