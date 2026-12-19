@@ -40,6 +40,26 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val crashFile = java.io.File(filesDir, "last_crash.txt")
+        val prevHandler = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { t, e ->
+            runCatching { crashFile.writeText(android.util.Log.getStackTraceString(e)) }
+            prevHandler?.uncaughtException(t, e)
+        }
+        if (crashFile.exists()) {
+            val trace = crashFile.readText().take(2500)
+            android.app.AlertDialog.Builder(this)
+                .setTitle("Nexus Crash Log")
+                .setMessage(trace)
+                .setPositiveButton("COPY") { _, _ ->
+                    val cm = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    cm.setPrimaryClip(android.content.ClipData.newPlainText("NexusCrash", trace))
+                    Toast.makeText(this, "Crash log copied!", Toast.LENGTH_SHORT).show()
+                    crashFile.delete()
+                }
+                .setNegativeButton("CLEAR") { _, _ -> crashFile.delete() }
+                .show()
+        }
         if (Settings.canDrawOverlays(this) && hasUsageAccess()) {
             startForegroundService(Intent(this, FloatingOverlayService::class.java))
         }
