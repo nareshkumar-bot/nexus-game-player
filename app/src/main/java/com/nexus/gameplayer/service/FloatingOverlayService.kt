@@ -335,18 +335,30 @@ class FloatingOverlayService : Service() {
     private var activeDisplayId = Display.DEFAULT_DISPLAY
 
     private fun refreshDisplayWindowManager() {
-        val dm = getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
-        val ext = dm.displays.firstOrNull {
-            it.displayId != Display.DEFAULT_DISPLAY && it.state == Display.STATE_ON
+        runCatching {
+            val dm = getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
+            val ext = dm.displays.firstOrNull {
+                it.displayId != Display.DEFAULT_DISPLAY && it.state == Display.STATE_ON
+            }
+            val targetId = ext?.displayId ?: Display.DEFAULT_DISPLAY
+            activeDisplayId = targetId
+            wm = if (ext != null) {
+                val dCtx = createDisplayContext(ext)
+                val uiCtx = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    dCtx.createWindowContext(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, null)
+                } else {
+                    dCtx
+                }
+                uiCtx.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+            } else {
+                getSystemService(Context.WINDOW_SERVICE) as WindowManager
+            }
+            InputInjector.setDisplayId(targetId)
+        }.onFailure {
+            activeDisplayId = Display.DEFAULT_DISPLAY
+            wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+            InputInjector.setDisplayId(Display.DEFAULT_DISPLAY)
         }
-        val targetId = ext?.displayId ?: Display.DEFAULT_DISPLAY
-        activeDisplayId = targetId
-        wm = if (ext != null) {
-            createDisplayContext(ext).getSystemService(Context.WINDOW_SERVICE) as WindowManager
-        } else {
-            getSystemService(Context.WINDOW_SERVICE) as WindowManager
-        }
-        InputInjector.setDisplayId(targetId)
     }
 
     private fun screenBounds(): Rect {
@@ -387,7 +399,7 @@ class FloatingOverlayService : Service() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) { fitInsetsTypes = 0; fitInsetsSides = 0 }
             x = cursorX.toInt(); y = cursorY.toInt()
         }
-        cursorView = cv; cursorParams = p; wm.addView(cv, p)
+        cursorView = cv; cursorParams = p; runCatching { wm.addView(cv, p) }
     }
 
     private fun setSystemCursorHidden(hide: Boolean) {
@@ -702,7 +714,7 @@ class FloatingOverlayService : Service() {
                 else -> false
             }
         }
-        edgeTab = wrap; wm.addView(wrap, p); bringCursorToTop()
+        edgeTab = wrap; runCatching { wm.addView(wrap, p) }; bringCursorToTop()
     }
 
     private fun toggleSidebar() {
@@ -798,7 +810,7 @@ class FloatingOverlayService : Service() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) { layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) { layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) { fitInsetsTypes = 0; fitInsetsSides = 0 }
         }
-        wm.addView(cv, p)
+        runCatching { wm.addView(cv, p) }
         bringCursorToTop()
     }
 
@@ -925,7 +937,7 @@ class FloatingOverlayService : Service() {
                     WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                     PixelFormat.TRANSLUCENT
                 ).apply { gravity = Gravity.CENTER; if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) { layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) { layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES } }
-                wm.addView(card, lp)
+                runCatching { wm.addView(card, lp) }
 
                 // Phase 1: Pop up into center
                 card.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f).setDuration(380L).setInterpolator(OvershootInterpolator(1.2f)).start()
@@ -1067,7 +1079,7 @@ class FloatingOverlayService : Service() {
             }
         }
         if (isFps) { fpsView = tv; fpsFrames = 0; fpsLastNs = 0L; Choreographer.getInstance().postFrameCallback(fpsCallback) } else { timerSec = 0; timerView = tv }
-        wm.addView(tv, p); bringCursorToTop()
+        runCatching { wm.addView(tv, p) }; bringCursorToTop()
     }
 
 
