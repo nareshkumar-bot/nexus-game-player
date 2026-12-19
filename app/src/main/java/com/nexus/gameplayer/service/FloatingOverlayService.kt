@@ -56,6 +56,9 @@ class FloatingOverlayService : Service() {
     private var gameName = ""
     private var gamePkg = ""
     private var isOverlayVisible = false
+    private var cachedCursorStyle = 0
+    private var cachedSensCfg = com.nexus.gameplayer.data.SensitivityConfig()
+    private var cachedDpiScale = 1.0f
     private var isViewLocked = false
     private var cursorX = 500f; private var cursorY = 300f
     private var lastAimSwipeMs = 0L

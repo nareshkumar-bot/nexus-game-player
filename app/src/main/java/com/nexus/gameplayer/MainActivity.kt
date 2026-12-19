@@ -88,9 +88,10 @@ class MainActivity : ComponentActivity() {
                     bottomBar = {
                         NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
                             NavigationBarItem(selected = selectedTab == 0, onClick = { selectedTab = 0 }, icon = { Icon(Icons.Default.Home, null) }, label = { Text("HOME") })
-                            NavigationBarItem(selected = selectedTab == 1, onClick = { selectedTab = 1 }, icon = { Icon(Icons.Default.Devices, null) }, label = { Text("DEVICES") })
-                            NavigationBarItem(selected = selectedTab == 2, onClick = { selectedTab = 2 }, icon = { Icon(Icons.Default.Person, null) }, label = { Text("YOU") })
-                            NavigationBarItem(selected = selectedTab == 3, onClick = { selectedTab = 3 }, icon = { Icon(Icons.Default.Settings, null) }, label = { Text("SETTINGS") })
+                            NavigationBarItem(selected = selectedTab == 1, onClick = { selectedTab = 1 }, icon = { Icon(Icons.Default.Tune, null) }, label = { Text("SENS") })
+                            NavigationBarItem(selected = selectedTab == 2, onClick = { selectedTab = 2 }, icon = { Icon(Icons.Default.Devices, null) }, label = { Text("DEVICES") })
+                            NavigationBarItem(selected = selectedTab == 3, onClick = { selectedTab = 3 }, icon = { Icon(Icons.Default.Person, null) }, label = { Text("YOU") })
+                            NavigationBarItem(selected = selectedTab == 4, onClick = { selectedTab = 4 }, icon = { Icon(Icons.Default.Settings, null) }, label = { Text("SETTINGS") })
                         }
                     }
                 ) { padding ->
@@ -127,9 +128,10 @@ class MainActivity : ComponentActivity() {
                                 },
                                 onActivateClick = { showActivation = true }
                             )
-                            1 -> DevicesAndActivationScreen(onOpenActivation = { showActivation = true })
-                            2 -> YouScreen()
-                            3 -> SettingsScreen(isDarkTheme = isDarkTheme, onToggleTheme = { isDarkTheme = !isDarkTheme })
+                            1 -> SensitivityScreen()
+                            2 -> DevicesAndActivationScreen(onOpenActivation = { showActivation = true })
+                            3 -> YouScreen()
+                            4 -> SettingsScreen(isDarkTheme = isDarkTheme, onToggleTheme = { isDarkTheme = !isDarkTheme })
                         }
                     }
                 }

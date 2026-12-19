@@ -6,35 +6,41 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
-val ElectricBlue = Color(0xFF3485FF)
-val CyanGlow = Color(0xFF00D2FF)
+val MidnightBg = Color(0xFF101426)
+val SurfaceCard = Color(0xFF181E38)
+val ElectricBlue = Color(0xFF287BFF)
+val NeonPurple = Color(0xFF8B5CF6)
+val GamingCyan = Color(0xFF20D9FF)
+val GamingGreen = Color(0xFF20D6A0)
+val PremiumWhite = Color(0xFFF5F7FF)
 
-private val DarkGraphiteScheme = darkColorScheme(
+private val DarkGamingColors = darkColorScheme(
     primary = ElectricBlue,
-    secondary = CyanGlow,
-    background = Color(0xFF202631),
-    surface = Color(0xFF303A49),
-    onPrimary = Color.White,
-    onBackground = Color.White,
-    onSurface = Color.White,
-    onSurfaceVariant = Color(0xFFAAB4C3)
+    secondary = NeonPurple,
+    tertiary = GamingCyan,
+    background = MidnightBg,
+    surface = SurfaceCard,
+    onPrimary = PremiumWhite,
+    onSecondary = PremiumWhite,
+    onBackground = PremiumWhite,
+    onSurface = PremiumWhite
 )
 
-private val LightCleanScheme = lightColorScheme(
+private val LightGamingColors = lightColorScheme(
     primary = ElectricBlue,
-    secondary = Color(0xFF0077FF),
-    background = Color(0xFFF4F7FC),
+    secondary = NeonPurple,
+    tertiary = GamingCyan,
+    background = Color(0xFFF3F6FC),
     surface = Color.White,
     onPrimary = Color.White,
-    onBackground = Color(0xFF1A1F2B),
-    onSurface = Color(0xFF1A1F2B),
-    onSurfaceVariant = Color(0xFF64748B)
+    onBackground = Color(0xFF101426),
+    onSurface = Color(0xFF101426)
 )
 
 @Composable
 fun NexusTheme(darkTheme: Boolean = true, content: @Composable () -> Unit) {
     MaterialTheme(
-        colorScheme = if (darkTheme) DarkGraphiteScheme else LightCleanScheme,
+        colorScheme = if (darkTheme) DarkGamingColors else LightGamingColors,
         content = content
     )
 }
