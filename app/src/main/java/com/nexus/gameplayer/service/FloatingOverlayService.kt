@@ -283,6 +283,10 @@ class FloatingOverlayService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (!::wm.isInitialized) wm = getSystemService(WINDOW_SERVICE) as WindowManager
+        if (!displayListenerRegistered) {
+            (getSystemService(Context.DISPLAY_SERVICE) as DisplayManager).registerDisplayListener(displayListener, handler)
+            displayListenerRegistered = true
+        }
         InputInjector.attachAdb(this) { ok -> if (ok) handler.post { com.nexus.gameplayer.adb.AdbState.isActivated = true } }
         startForegroundNotif("Nexus Engine Running • Auto-detect active")
         val reqPkg = intent?.getStringExtra("GAME_PKG")
@@ -306,6 +310,26 @@ class FloatingOverlayService : Service() {
     }
 
     private var activeDisplayId = Display.DEFAULT_DISPLAY
+    private var overlayCtx: Context? = null
+    private var displayListenerRegistered = false
+
+    private val displayListener = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(displayId: Int) = onDisplayTopologyChanged()
+        override fun onDisplayRemoved(displayId: Int) = onDisplayTopologyChanged()
+        override fun onDisplayChanged(displayId: Int) {}
+    }
+
+    private fun onDisplayTopologyChanged() {
+        handler.post {
+            val wasVisible = isOverlayVisible
+            val pkg = gamePkg; val name = gameName
+            if (wasVisible) hideAllOverlays(killRemote = false)
+            refreshDisplayWindowManager()
+            if (wasVisible && pkg.isNotBlank() && name.isNotBlank()) {
+                activateForGame(name, pkg)
+            }
+        }
+    }
 
     private fun refreshDisplayWindowManager() {
         runCatching {
@@ -322,8 +346,10 @@ class FloatingOverlayService : Service() {
                 } else {
                     dCtx
                 }
+                overlayCtx = uiCtx
                 uiCtx.getSystemService(Context.WINDOW_SERVICE) as WindowManager
             } else {
+                overlayCtx = this
                 getSystemService(Context.WINDOW_SERVICE) as WindowManager
             }
             InputInjector.setDisplayId(targetId)
@@ -349,7 +375,7 @@ class FloatingOverlayService : Service() {
         if (cursorView != null) return
         val b = screenBounds()
         cursorX = b.width() / 2f; cursorY = b.height() / 2f
-        val cv = object : View(this) {
+        val cv = object : View(overlayCtx ?: this) {
             private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#00D2FF"); style = Paint.Style.FILL }
             private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; style = Paint.Style.STROKE; strokeWidth = 3f }
             private val path = Path().apply { moveTo(4f, 4f); lineTo(4f, 44f); lineTo(16f, 34f); lineTo(26f, 48f); lineTo(33f, 44f); lineTo(23f, 30f); lineTo(38f, 30f); close() }
@@ -1148,5 +1174,5 @@ class FloatingOverlayService : Service() {
         }
     }
 
-    override fun onDestroy() { super.onDestroy(); handler.removeCallbacks(watchRunnable); handler.removeCallbacks(joyLoop); stopAimLoop(); runCatching { Choreographer.getInstance().removeFrameCallback(fpsCallback) }; InputInjector.onTouchVisual = null; hideAllOverlays() }
+    override fun onDestroy() { super.onDestroy(); if (displayListenerRegistered) { runCatching { (getSystemService(Context.DISPLAY_SERVICE) as DisplayManager).unregisterDisplayListener(displayListener) }; displayListenerRegistered = false }; handler.removeCallbacks(watchRunnable); handler.removeCallbacks(joyLoop); stopAimLoop(); runCatching { Choreographer.getInstance().removeFrameCallback(fpsCallback) }; InputInjector.onTouchVisual = null; hideAllOverlays() }
 }
