@@ -146,7 +146,7 @@ class FloatingOverlayService : Service() {
                 aimLoopRunning = false
                 return
             }
-            val dtSec = if (lastFrameNs == 0L) 0.0083f else ((frameTimeNanos - lastFrameNs) / 1_000_000_000f).coerceIn(0.003f, 0.035f)
+            val dtSec = if (lastFrameNs == 0L) 0.0083f else ((frameTimeNanos - lastFrameNs) / 1_000_000_000f).coerceIn(0.003f, 0.030f)
             lastFrameNs = frameTimeNanos
 
             val rdx: Float; val rdy: Float
@@ -154,7 +154,6 @@ class FloatingOverlayService : Service() {
 
             val vNode = ActiveGameState.cachedNodes.firstOrNull { it.kind == "VIEW" }
             if (vNode != null) {
-                val b = screenBounds()
                 val cx = vNode.x + 67f; val cy = vNode.y + 67f
                 if (!viewDown) {
                     viewCurX = cx; viewCurY = cy; targetViewX = cx; targetViewY = cy; viewDown = true
@@ -162,35 +161,18 @@ class FloatingOverlayService : Service() {
                     InputInjector.down(1, cx, cy)
                 }
 
-                val nowMs = System.currentTimeMillis()
                 if (rdx != 0f || rdy != 0f) {
-                    lastAimInputMs = nowMs
                     val cfg = cachedSensCfg
                     val sxScale = (cfg.sensX / 100f) * cachedDpiScale
                     val syScale = (cfg.sensY / 100f) * cachedDpiScale
                     val rawMag = kotlin.math.hypot(rdx.toDouble(), rdy.toDouble()).toFloat()
-                    val accelMult = if (cfg.accelerationEnabled && rawMag > 4f) {
-                        (1f + ((rawMag - 4f) / 35f) * (cfg.accelerationCurve - 1f)).coerceIn(1f, 2.5f)
+                    val accelMult = if (cfg.accelerationEnabled && rawMag > 6f) {
+                        (1f + ((rawMag - 6f) / 45f) * (cfg.accelerationCurve - 1f)).coerceIn(1f, 2.0f)
                     } else 1f
-                    val stepX: Float; val stepY: Float
-                    if (!cachedUltraOn && !cfg.smoothMovement) {
-                        stepX = rdx * (vNode.sensX / 120f) * sxScale * accelMult
-                        stepY = rdy * (vNode.sensY / 120f) * syScale * accelMult
-                    } else {
-                        val mag = kotlin.math.hypot(rdx.toDouble(), rdy.toDouble()).toFloat()
-                        if (cachedAimDeadzone > 0 && mag <= cachedAimDeadzone) {
-                            stepX = 0f; stepY = 0f
-                        } else {
-                            val curveMult = when (cachedAimCurve) {
-                                1 -> if (mag < 5f) 0.82f else 1.04f
-                                2 -> if (mag > 11f) 1.22f else 0.98f
-                                else -> 1.0f
-                            }
-                            val boost = (1f + cachedAimOffset / 125f).coerceIn(0.25f, 2.25f)
-                            stepX = rdx * curveMult * (vNode.sensX / 120f) * boost * sxScale * accelMult
-                            stepY = rdy * curveMult * (vNode.sensY / 120f) * boost * syScale * accelMult
-                        }
-                    }
+
+                    // Pure 1:1 linear delta (no hidden curve/flick speed spikes)
+                    val stepX = rdx * (vNode.sensX / 120f) * sxScale * accelMult
+                    val stepY = rdy * (vNode.sensY / 120f) * syScale * accelMult
                     targetViewX += stepX
                     targetViewY += stepY
                 }
@@ -199,19 +181,16 @@ class FloatingOverlayService : Service() {
                 val remY = targetViewY - viewCurY
                 val remDist = kotlin.math.hypot(remX.toDouble(), remY.toDouble()).toFloat()
 
-                if (remDist > 0.04f) {
-                    val prevX = viewCurX; val prevY = viewCurY
-                    if (!cachedUltraOn || cachedAimSmooth <= 0 || remDist < 0.25f) {
+                if (remDist > 0.05f) {
+                    if (!cachedSensCfg.smoothMovement || remDist < 0.25f) {
                         viewCurX = targetViewX; viewCurY = targetViewY
                     } else {
-                        val baseK = (92f - cachedAimSmooth * 0.78f).coerceIn(20f, 92f)
-                        val flickK = if (remDist > 18f) (remDist - 18f) * 1.8f else 0f
-                        val blend = (1.0 - kotlin.math.exp((-dtSec * (baseK + flickK)).toDouble())).toFloat().coerceIn(0.20f, 1.0f)
+                        // Constant gentle smoothing (never jumps on fast flicks)
+                        val blend = (1.0 - kotlin.math.exp((-dtSec * 65f).toDouble())).toFloat().coerceIn(0.35f, 0.85f)
                         viewCurX += remX * blend
                         viewCurY += remY * blend
                     }
 
-                    // Unbounded infinite aim: ACTION_DOWN stays at View button, ACTION_MOVE never resets!
                     if (lastSentViewFx.isNaN() || lastSentViewFy.isNaN() || abs(viewCurX - lastSentViewFx) >= 0.2f || abs(viewCurY - lastSentViewFy) >= 0.2f) {
                         lastSentViewFx = viewCurX; lastSentViewFy = viewCurY
                         InputInjector.move(1, viewCurX, viewCurY)
@@ -511,6 +490,7 @@ class FloatingOverlayService : Service() {
         synchronized(aimLockObj) { rawAccX = 0f; rawAccY = 0f }
         euroDx = 0f; euroDy = 0f; smoothDx = 0f; smoothDy = 0f; pendDx = 0f; pendDy = 0f
         if (isViewLocked) {
+            loadCachedSettings()
             ensureViewFingerDown()
             targetViewX = viewCurX; targetViewY = viewCurY
             lastSentViewFx = viewCurX; lastSentViewFy = viewCurY
