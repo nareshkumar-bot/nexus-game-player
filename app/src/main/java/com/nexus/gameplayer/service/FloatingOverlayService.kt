@@ -211,22 +211,8 @@ class FloatingOverlayService : Service() {
                         viewCurY += remY * blend
                     }
 
-                    // Tight View-button area lock (±67px = exact button radius)
-                    val btnRad = 67f
-                    val minX = (cx - btnRad).coerceAtLeast(16f)
-                    val maxX = (cx + btnRad).coerceAtMost(b.width() - 16f)
-                    val minY = (cy - btnRad).coerceAtLeast(16f)
-                    val maxY = (cy + btnRad).coerceAtMost(b.height() - (if (activeDisplayId != Display.DEFAULT_DISPLAY) 88f else 16f))
-
-                    if (viewCurX < minX || viewCurX > maxX || viewCurY < minY || viewCurY > maxY) {
-                        val dStepX = (viewCurX - prevX).coerceIn(-120f, 120f)
-                        val dStepY = (viewCurY - prevY).coerceIn(-120f, 120f)
-                        val leftX = targetViewX - viewCurX; val leftY = targetViewY - viewCurY
-                        viewCurX = cx + dStepX; viewCurY = cy + dStepY
-                        targetViewX = viewCurX + leftX; targetViewY = viewCurY + leftY
-                        lastSentViewFx = viewCurX; lastSentViewFy = viewCurY
-                        InputInjector.recenter(1, cx, cy, viewCurX, viewCurY)
-                    } else if (abs(viewCurX - lastSentViewFx) >= 0.2f || abs(viewCurY - lastSentViewFy) >= 0.2f) {
+                    // Unbounded infinite aim: ACTION_DOWN stays at View button, ACTION_MOVE never resets!
+                    if (abs(viewCurX - lastSentViewFx) >= 0.2f || abs(viewCurY - lastSentViewFy) >= 0.2f) {
                         lastSentViewFx = viewCurX; lastSentViewFy = viewCurY
                         InputInjector.move(1, viewCurX, viewCurY)
                     }
