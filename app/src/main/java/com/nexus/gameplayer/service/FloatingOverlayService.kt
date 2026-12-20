@@ -212,7 +212,7 @@ class FloatingOverlayService : Service() {
                     }
 
                     // Unbounded infinite aim: ACTION_DOWN stays at View button, ACTION_MOVE never resets!
-                    if (abs(viewCurX - lastSentViewFx) >= 0.2f || abs(viewCurY - lastSentViewFy) >= 0.2f) {
+                    if (lastSentViewFx.isNaN() || lastSentViewFy.isNaN() || abs(viewCurX - lastSentViewFx) >= 0.2f || abs(viewCurY - lastSentViewFy) >= 0.2f) {
                         lastSentViewFx = viewCurX; lastSentViewFy = viewCurY
                         InputInjector.move(1, viewCurX, viewCurY)
                     }
@@ -512,6 +512,8 @@ class FloatingOverlayService : Service() {
         euroDx = 0f; euroDy = 0f; smoothDx = 0f; smoothDy = 0f; pendDx = 0f; pendDy = 0f
         if (isViewLocked) {
             ensureViewFingerDown()
+            targetViewX = viewCurX; targetViewY = viewCurY
+            lastSentViewFx = viewCurX; lastSentViewFy = viewCurY
             startAimLoop()
         } else {
             isFiring = false
