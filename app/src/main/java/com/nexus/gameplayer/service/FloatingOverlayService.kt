@@ -193,15 +193,6 @@ class FloatingOverlayService : Service() {
                     }
                     targetViewX += stepX
                     targetViewY += stepY
-                } else if (!isFiring && nowMs - lastAimInputMs > 130L) {
-                    // Silent recenter ONLY when mouse is completely still -> always full runway ready!
-                    val drift = kotlin.math.hypot((viewCurX - cx).toDouble(), (viewCurY - cy).toDouble())
-                    if (drift > 90.0) {
-                        InputInjector.up(1, viewCurX, viewCurY)
-                        viewCurX = cx; viewCurY = cy; targetViewX = cx; targetViewY = cy
-                        lastSentViewFx = cx; lastSentViewFy = cy
-                        InputInjector.down(1, cx, cy)
-                    }
                 }
 
                 val remX = targetViewX - viewCurX
@@ -220,9 +211,12 @@ class FloatingOverlayService : Service() {
                         viewCurY += remY * blend
                     }
 
-                    // Full-screen uninterrupted runway (zero nearby button presses since ACTION_MOVE never clicks!)
-                    val minX = 24f; val maxX = b.width() - 24f
-                    val minY = 24f; val maxY = b.height() - (if (activeDisplayId != Display.DEFAULT_DISPLAY) 88f else 24f)
+                    // Tight View-button area lock (±67px = exact button radius)
+                    val btnRad = 67f
+                    val minX = (cx - btnRad).coerceAtLeast(16f)
+                    val maxX = (cx + btnRad).coerceAtMost(b.width() - 16f)
+                    val minY = (cy - btnRad).coerceAtLeast(16f)
+                    val maxY = (cy + btnRad).coerceAtMost(b.height() - (if (activeDisplayId != Display.DEFAULT_DISPLAY) 88f else 16f))
 
                     if (viewCurX < minX || viewCurX > maxX || viewCurY < minY || viewCurY > maxY) {
                         val dStepX = (viewCurX - prevX).coerceIn(-120f, 120f)

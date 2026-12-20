@@ -155,8 +155,12 @@ object NexusTouchServer {
 
     @Synchronized
     private fun handleRecenter(id: Int, cx: Float, cy: Float, nx: Float, ny: Float) {
-        if (pointers.containsKey(id)) handleUp(id)
+        if (pointers.containsKey(id)) {
+            handleUp(id)
+            SystemClock.sleep(2)
+        }
         handleDown(id, cx, cy)
+        SystemClock.sleep(2)
         handleMove(id, nx, ny)
     }
 
