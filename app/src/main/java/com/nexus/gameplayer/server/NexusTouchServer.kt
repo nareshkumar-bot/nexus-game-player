@@ -128,7 +128,9 @@ object NexusTouchServer {
                 val cls = Class.forName(clsName)
                 imInstance = cls.getMethod("getInstance").invoke(null)
                 injectMethod = cls.getMethod("injectInputEvent", InputEvent::class.java, Int::class.javaPrimitiveType)
-                setDisplayIdMethod = runCatching { MotionEvent::class.java.getMethod("setDisplayId", Int::class.javaPrimitiveType) }.getOrNull()
+                setDisplayIdMethod = runCatching { InputEvent::class.java.getMethod("setDisplayId", Int::class.javaPrimitiveType) }.getOrNull()
+                    ?: runCatching { InputEvent::class.java.getDeclaredMethod("setDisplayId", Int::class.javaPrimitiveType).apply { isAccessible = true } }.getOrNull()
+                    ?: runCatching { MotionEvent::class.java.getMethod("setDisplayId", Int::class.javaPrimitiveType) }.getOrNull()
                 return
             } catch (_: Throwable) {}
         }

@@ -323,7 +323,7 @@ class FloatingOverlayService : Service() {
         handler.post {
             val wasVisible = isOverlayVisible
             val pkg = gamePkg; val name = gameName
-            if (wasVisible) hideAllOverlays(killRemote = false)
+            if (wasVisible) hideAllOverlays(killRemote = true)
             refreshDisplayWindowManager()
             if (wasVisible && pkg.isNotBlank() && name.isNotBlank()) {
                 activateForGame(name, pkg)
