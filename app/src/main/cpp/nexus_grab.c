@@ -9,9 +9,10 @@
 #include <linux/input.h>
 #include <sys/ioctl.h>
 
-#define MAX_DEVS 24
+#define MAX_DEVS 64
 static int fds[MAX_DEVS];
 static int ev_nums[MAX_DEVS];
+static int grabbed[MAX_DEVS];
 static int nfds = 0;
 static volatile int running = 1;
 
@@ -27,11 +28,12 @@ static int already_open(int num) {
 }
 
 static void remove_dev(int idx) {
-    ioctl(fds[idx], EVIOCGRAB, 0);
+    if (grabbed[idx]) ioctl(fds[idx], EVIOCGRAB, 0);
     close(fds[idx]);
     for (int j = idx; j < nfds - 1; j++) {
         fds[j] = fds[j + 1];
         ev_nums[j] = ev_nums[j + 1];
+        grabbed[j] = grabbed[j + 1];
     }
     nfds--;
 }
@@ -43,6 +45,13 @@ static void scan_devices() {
         snprintf(path, sizeof(path), "/dev/input/event%d", i);
         int fd = open(path, O_RDONLY | O_NONBLOCK);
         if (fd < 0) continue;
+
+        char name[128] = {0};
+        ioctl(fd, EVIOCGNAME(sizeof(name) - 1), name);
+        if (strstr(name, "uinput") || strstr(name, "sec_touchscreen") || strstr(name, "gpio_keys") || strstr(name, "qpnp_pon")) {
+            close(fd);
+            continue;
+        }
 
         unsigned long evbits[4] = {0};
         unsigned long relbits[4] = {0};
@@ -59,19 +68,18 @@ static void scan_devices() {
         int is_touch = has_bit(evbits, EV_ABS) && has_bit(absbits, ABS_MT_POSITION_X);
         if (is_touch) { close(fd); continue; }
 
-        int is_mouse = (has_bit(evbits, EV_REL) && has_bit(relbits, REL_X) && has_bit(relbits, REL_Y))
+        int is_mouse = (has_bit(evbits, EV_REL) && (has_bit(relbits, REL_X) || has_bit(relbits, REL_Y)))
                     || (has_bit(evbits, EV_KEY) && has_bit(keybits, BTN_LEFT));
         int is_kbd = has_bit(evbits, EV_KEY) &&
                      (has_bit(keybits, KEY_A) || has_bit(keybits, KEY_W) || has_bit(keybits, KEY_SPACE) || has_bit(keybits, KEY_ENTER));
 
         if (is_mouse || is_kbd) {
-            if (ioctl(fd, EVIOCGRAB, 1) == 0) {
-                fds[nfds] = fd;
-                ev_nums[nfds] = i;
-                nfds++;
-            } else {
-                close(fd);
-            }
+            int g = (ioctl(fd, EVIOCGRAB, 1) == 0) ? 1 : 0;
+            // Fallback: even if EVIOCGRAB fails (wired USB / DeX EBUSY), keep reading events!
+            fds[nfds] = fd;
+            ev_nums[nfds] = i;
+            grabbed[nfds] = g;
+            nfds++;
         } else {
             close(fd);
         }
@@ -132,6 +140,6 @@ int main() {
         }
     }
 
-    for (int i = 0; i < nfds; i++) { ioctl(fds[i], EVIOCGRAB, 0); close(fds[i]); }
+    for (int i = 0; i < nfds; i++) { if (grabbed[i]) ioctl(fds[i], EVIOCGRAB, 0); close(fds[i]); }
     return 0;
 }
