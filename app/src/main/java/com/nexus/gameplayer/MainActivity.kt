@@ -108,7 +108,7 @@ class MainActivity : ComponentActivity() {
                                 },
                                 onPlayGame = { game ->
                             if (!AdbState.isActivated && !com.nexus.gameplayer.adb.InputInjector.daemonReady) {
-                                Toast.makeText(ctx, "Please activate ADB Engine first!", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(this@MainActivity, "Please activate ADB Engine first!", Toast.LENGTH_SHORT).show()
                                 showActivationDialog = true
                                 return@HomeScreen
                             }
