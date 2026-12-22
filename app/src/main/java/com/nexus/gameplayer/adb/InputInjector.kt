@@ -52,6 +52,7 @@ object InputInjector {
             touchOut = out
             connectedApkTag = expectedTag()
             daemonReady = true
+            AdbState.isActivated = true
             true
         }.getOrDefault(false)
     }
@@ -93,9 +94,9 @@ object InputInjector {
                 val apkPath = ctx.applicationInfo.sourceDir
                 val binPath = "${ctx.applicationInfo.nativeLibraryDir}/libnexus_grab.so"
                 val launchCmd = "cp -f \"$binPath\" /data/local/tmp/nexus_grab 2>/dev/null; chmod 755 /data/local/tmp/nexus_grab; " +
-                    "pkill -f '[N]exusTouchServer' 2>/dev/null; sleep 0.15; " +
+                    "pkill -9 -f '[n]exus_grab' 2>/dev/null; pkill -9 -f '[N]exusTouchServer' 2>/dev/null; sleep 0.15; " +
                     "export CLASSPATH=\"$apkPath\"; " +
-                    "(nohup app_process / com.nexus.gameplayer.server.NexusTouchServer --daemon \"$apkPath\" </dev/null >/data/local/tmp/nexus_daemon.log 2>&1 &)"
+                    "(setsid app_process / com.nexus.gameplayer.server.NexusTouchServer --daemon \"$apkPath\" </dev/null >/data/local/tmp/nexus_daemon.log 2>&1 </dev/null &)"
                 mgr.execShell(launchCmd)
                 for (attempt in 1..12) {
                     Thread.sleep(160L)

@@ -107,6 +107,11 @@ class MainActivity : ComponentActivity() {
                                     Toast.makeText(this@MainActivity, "${game.name} removed", Toast.LENGTH_SHORT).show()
                                 },
                                 onPlayGame = { game ->
+                            if (!AdbState.isActivated && !com.nexus.gameplayer.adb.InputInjector.daemonReady) {
+                                Toast.makeText(ctx, "Please activate ADB Engine first!", Toast.LENGTH_SHORT).show()
+                                showActivationDialog = true
+                                return@HomeScreen
+                            }
                                     if (!Settings.canDrawOverlays(this@MainActivity)) {
                                         Toast.makeText(this@MainActivity, "Please allow Overlay permission", Toast.LENGTH_LONG).show()
                                         startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
