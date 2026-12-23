@@ -14,9 +14,11 @@ object NodeConfigPanel {
         val root = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(26, 20, 26, 20)
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor("#F5111827"))
-                setStroke(3, Color.parseColor("#00D2FF"))
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(Color.parseColor("#E60D3856"), Color.parseColor("#EC071E30"), Color.parseColor("#F004121F"))
+            ).apply {
+                setStroke(3, Color.parseColor("#B320E3FF"))
                 cornerRadius = 30f
             }
         }
@@ -37,7 +39,7 @@ object NodeConfigPanel {
                 "SWIPE" -> "SWIPE CONFIGURATION"
                 else -> "BUTTON CONFIGURATION"
             }
-            setTextColor(Color.parseColor("#00D2FF")); textSize = 14f; setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#20E3FF")); textSize = 14f; setTypeface(null, Typeface.BOLD)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         })
         header.addView(TextView(ctx).apply {
@@ -60,7 +62,7 @@ object NodeConfigPanel {
 
         fun addDivider() {
             box.addView(View(ctx).apply {
-                setBackgroundColor(Color.parseColor("#26334A"))
+                setBackgroundColor(Color.parseColor("#4420E3FF"))
                 layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 2).apply { setMargins(0, 10, 0, 8) }
             })
         }
@@ -79,8 +81,8 @@ object NodeConfigPanel {
                 runCatching { onChange(cur) }
             }
             fun stepBtn(sym: String, delta: Int) = TextView(ctx).apply {
-                text = sym; setTextColor(Color.parseColor("#00D2FF")); textSize = 15f; setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER
-                background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.parseColor("#1E293B")); setStroke(2, Color.parseColor("#00D2FF")) }
+                text = sym; setTextColor(Color.parseColor("#20E3FF")); textSize = 15f; setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER
+                background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.parseColor("#B30F344D")); setStroke(2, Color.parseColor("#20E3FF")) }
                 layoutParams = LinearLayout.LayoutParams(52, 52)
                 setOnClickListener { applyVal(cur + delta) }
             }
@@ -104,11 +106,11 @@ object NodeConfigPanel {
             val btn = TextView(ctx).apply {
                 text = "MODIFY"; setTextColor(Color.BLACK); textSize = 11f; setTypeface(null, Typeface.BOLD); setPadding(22, 10, 22, 10)
                 isFocusable = true; isFocusableInTouchMode = true
-                background = GradientDrawable().apply { setColor(Color.parseColor("#00D2FF")); cornerRadius = 16f }
+                background = GradientDrawable().apply { setColor(Color.parseColor("#20E3FF")); cornerRadius = 16f }
             }
             fun commitKey(k: String) {
                 onConfigKey = null; tv.text = "$prefix:$k"; btn.text = "MODIFY"
-                btn.background = GradientDrawable().apply { setColor(Color.parseColor("#00D2FF")); cornerRadius = 16f }
+                btn.background = GradientDrawable().apply { setColor(Color.parseColor("#20E3FF")); cornerRadius = 16f }
                 runCatching { onBound(k); onUpdated() }
             }
             btn.setOnClickListener {
@@ -139,7 +141,7 @@ object NodeConfigPanel {
             fun refresh() {
                 views.forEach { (opt, tv) ->
                     val active = opt == currentSel
-                    tv.background = GradientDrawable().apply { setColor(Color.parseColor(if (active) "#00D2FF" else "#1E293B")); setStroke(2, Color.parseColor(if (active) "#00D2FF" else "#334155")); cornerRadius = 14f }
+                    tv.background = GradientDrawable().apply { setColor(Color.parseColor(if (active) "#20E3FF" else "#B30F344D")); setStroke(2, Color.parseColor(if (active) "#20E3FF" else "#CC143D59")); cornerRadius = 14f }
                     tv.setTextColor(if (active) Color.BLACK else Color.WHITE)
                 }
             }
@@ -228,13 +230,13 @@ object NodeConfigPanel {
         }
         val closeBtn = TextView(ctx).apply {
             text = "CLOSE"; gravity = Gravity.CENTER; setTextColor(Color.WHITE); textSize = 13f; setTypeface(null, Typeface.BOLD); setPadding(0, 14, 0, 14)
-            background = GradientDrawable().apply { setColor(Color.parseColor("#334155")); cornerRadius = 18f }
+            background = GradientDrawable().apply { setColor(Color.parseColor("#CC143D59")); cornerRadius = 18f }
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = 8 }
             setOnClickListener { finishClose(false) }
         }
         val saveBtn = TextView(ctx).apply {
             text = "SAVE"; gravity = Gravity.CENTER; setTextColor(Color.BLACK); textSize = 13f; setTypeface(null, Typeface.BOLD); setPadding(0, 14, 0, 14)
-            background = GradientDrawable().apply { setColor(Color.parseColor("#00D2FF")); cornerRadius = 18f }
+            background = GradientDrawable().apply { setColor(Color.parseColor("#20E3FF")); cornerRadius = 18f }
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = 8 }
             setOnClickListener { finishClose(true) }
         }

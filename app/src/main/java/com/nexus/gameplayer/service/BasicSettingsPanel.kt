@@ -16,16 +16,18 @@ object BasicSettingsPanel {
         val panel = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(36, 26, 36, 24)
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor("#F5111827"))
-                setStroke(3, Color.parseColor("#00D2FF"))
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(Color.parseColor("#E60D3856"), Color.parseColor("#EC071E30"), Color.parseColor("#F004121F"))
+            ).apply {
+                setStroke(3, Color.parseColor("#B320E3FF"))
                 cornerRadius = 32f
             }
         }
 
         panel.addView(TextView(ctx).apply {
             text = "NEXUS ENGINE SETTINGS"
-            setTextColor(Color.parseColor("#00D2FF"))
+            setTextColor(Color.parseColor("#20E3FF"))
             textSize = 15f; setTypeface(null, Typeface.BOLD)
             gravity = Gravity.CENTER; setPadding(0, 0, 0, 14)
         })
@@ -108,7 +110,7 @@ object BasicSettingsPanel {
         val curveBtns = mutableListOf<Pair<TextView, Int>>()
         fun refreshCurve(sel: Int) {
             curveBtns.forEach { (b, v) ->
-                b.background = GradientDrawable().apply { setColor(Color.parseColor(if (v == sel) "#00D2FF" else "#1E293B")); cornerRadius = 14f }
+                b.background = GradientDrawable().apply { setColor(Color.parseColor(if (v == sel) "#20E3FF" else "#B30F344D")); cornerRadius = 14f }
                 b.setTextColor(if (v == sel) Color.BLACK else Color.WHITE)
             }
         }
@@ -141,7 +143,7 @@ object BasicSettingsPanel {
         val styleBtns = mutableListOf<Pair<TextView, Int>>()
         fun refreshStyle(sel: Int) {
             styleBtns.forEach { (b, v) ->
-                b.background = GradientDrawable().apply { setColor(Color.parseColor(if (v == sel) "#00D2FF" else "#1E293B")); cornerRadius = 14f }
+                b.background = GradientDrawable().apply { setColor(Color.parseColor(if (v == sel) "#20E3FF" else "#B30F344D")); cornerRadius = 14f }
                 b.setTextColor(if (v == sel) Color.BLACK else Color.WHITE)
             }
         }
@@ -165,14 +167,14 @@ object BasicSettingsPanel {
         val closeBtn = TextView(ctx).apply {
             text = "CLOSE"; setTextColor(Color.WHITE); textSize = 13f; setTypeface(null, Typeface.BOLD)
             gravity = Gravity.CENTER; setPadding(0, 16, 0, 16)
-            background = GradientDrawable().apply { setColor(Color.parseColor("#334155")); cornerRadius = 18f }
+            background = GradientDrawable().apply { setColor(Color.parseColor("#CC143D59")); cornerRadius = 18f }
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = 8 }
             setOnClickListener { onClose() }
         }
         val saveBtn = TextView(ctx).apply {
             text = "SAVE"; setTextColor(Color.BLACK); textSize = 13f; setTypeface(null, Typeface.BOLD)
             gravity = Gravity.CENTER; setPadding(0, 16, 0, 16)
-            background = GradientDrawable().apply { setColor(Color.parseColor("#00D2FF")); cornerRadius = 18f }
+            background = GradientDrawable().apply { setColor(Color.parseColor("#20E3FF")); cornerRadius = 18f }
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = 8 }
             setOnClickListener {
                 onChanged()

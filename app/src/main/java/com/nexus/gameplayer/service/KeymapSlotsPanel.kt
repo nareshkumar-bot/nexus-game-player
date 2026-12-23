@@ -22,16 +22,18 @@ object KeymapSlotsPanel {
         val panel = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(32, 24, 32, 22)
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor("#F5111827"))
-                setStroke(3, Color.parseColor("#00D2FF"))
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(Color.parseColor("#E60D3856"), Color.parseColor("#EC071E30"), Color.parseColor("#F004121F"))
+            ).apply {
+                setStroke(3, Color.parseColor("#B320E3FF"))
                 cornerRadius = 32f
             }
         }
 
         panel.addView(TextView(ctx).apply {
             text = "SAVED KEYMAPS & PRESETS"
-            setTextColor(Color.parseColor("#00D2FF"))
+            setTextColor(Color.parseColor("#20E3FF"))
             textSize = 15f; setTypeface(null, Typeface.BOLD)
             gravity = Gravity.CENTER; setPadding(0, 0, 0, 14)
         })
@@ -62,7 +64,7 @@ object KeymapSlotsPanel {
             val row = LinearLayout(ctx).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                 setPadding(16, 12, 16, 12)
-                background = GradientDrawable().apply { setColor(Color.parseColor("#1E293B")); cornerRadius = 16f }
+                background = GradientDrawable().apply { setColor(Color.parseColor("#B30F344D")); cornerRadius = 16f }
                 layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = 8 }
             }
             val info = TextView(ctx).apply {
@@ -76,7 +78,7 @@ object KeymapSlotsPanel {
             }
             refreshSlotLabel()
             row.addView(info)
-            row.addView(smallBtn("SAVE", "#00D2FF", Color.BLACK) {
+            row.addView(smallBtn("SAVE", "#20E3FF", Color.BLACK) {
                 val cur = OverlayPrefs.exportJson(ctx, pkg)
                 prefs.edit().putString(key, cur).apply()
                 refreshSlotLabel()
@@ -101,7 +103,7 @@ object KeymapSlotsPanel {
         fun presetBtn(name: String, nodes: List<KeyNode>) = TextView(ctx).apply {
             text = name; setTextColor(Color.WHITE); textSize = 11f; setTypeface(null, Typeface.BOLD)
             gravity = Gravity.CENTER; setPadding(14, 16, 14, 16)
-            background = GradientDrawable().apply { setColor(Color.parseColor("#1E293B")); setStroke(2, Color.parseColor("#38BDF8")); cornerRadius = 16f }
+            background = GradientDrawable().apply { setColor(Color.parseColor("#B30F344D")); setStroke(2, Color.parseColor("#38BDF8")); cornerRadius = 16f }
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(4, 0, 4, 0) }
             setOnClickListener {
                 OverlayPrefs.saveNodes(ctx, pkg, nodes)
@@ -143,7 +145,7 @@ object KeymapSlotsPanel {
         val exportBtn = TextView(ctx).apply {
             text = "📋 COPY CODE"; setTextColor(Color.BLACK); textSize = 11f; setTypeface(null, Typeface.BOLD)
             gravity = Gravity.CENTER; setPadding(14, 16, 14, 16)
-            background = GradientDrawable().apply { setColor(Color.parseColor("#00D2FF")); cornerRadius = 16f }
+            background = GradientDrawable().apply { setColor(Color.parseColor("#20E3FF")); cornerRadius = 16f }
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = 6 }
             setOnClickListener {
                 val json = OverlayPrefs.exportJson(ctx, pkg)
@@ -156,7 +158,7 @@ object KeymapSlotsPanel {
         val importBtn = TextView(ctx).apply {
             text = "📥 IMPORT CLIPBOARD"; setTextColor(Color.WHITE); textSize = 11f; setTypeface(null, Typeface.BOLD)
             gravity = Gravity.CENTER; setPadding(14, 16, 14, 16)
-            background = GradientDrawable().apply { setColor(Color.parseColor("#7C3AED")); cornerRadius = 16f }
+            background = GradientDrawable().apply { setColor(Color.parseColor("#1A78FF")); cornerRadius = 16f }
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = 6 }
             setOnClickListener {
                 val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -183,7 +185,7 @@ object KeymapSlotsPanel {
         val closeBtn = TextView(ctx).apply {
             text = "CLOSE"; setTextColor(Color.WHITE); textSize = 13f; setTypeface(null, Typeface.BOLD)
             gravity = Gravity.CENTER; setPadding(0, 15, 0, 15)
-            background = GradientDrawable().apply { setColor(Color.parseColor("#334155")); cornerRadius = 18f }
+            background = GradientDrawable().apply { setColor(Color.parseColor("#CC143D59")); cornerRadius = 18f }
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = 14 }
             setOnClickListener { onClose() }
         }

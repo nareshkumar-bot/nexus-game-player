@@ -754,11 +754,11 @@ class FloatingOverlayService : Service() {
 
     private fun openRecoilPopup() {
         popupView?.let { runCatching { wm.removeView(it) } }
-        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(28, 24, 28, 24); background = GradientDrawable().apply { setColor(Color.parseColor("#F2181E29")); setStroke(3, Color.parseColor("#00D2FF")); cornerRadius = 32f } }
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(28, 24, 28, 24); background = GradientDrawable().apply { setColor(Color.parseColor("#EB08253A")); setStroke(3, Color.parseColor("#B320E3FF")); cornerRadius = 32f } }
         val cur = OverlayPrefs.getRecoil(this)
         val lbl = TextView(this).apply { text = "RECOIL CONTROL: $cur"; setTextColor(Color.WHITE); textSize = 14f }
         val sb = SeekBar(this).apply { max = 100; progress = cur; setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener { override fun onProgressChanged(s: SeekBar?, v: Int, f: Boolean) { lbl.text = "RECOIL CONTROL: $v"; OverlayPrefs.setRecoil(this@FloatingOverlayService, v) }; override fun onStartTrackingTouch(s: SeekBar?) {}; override fun onStopTrackingTouch(s: SeekBar?) {} }) }
-        val done = TextView(this).apply { text = "DONE"; gravity = Gravity.CENTER; setTextColor(Color.WHITE); setPadding(0, 16, 0, 16); background = GradientDrawable().apply { setColor(Color.parseColor("#3485FF")); cornerRadius = 20f }; setOnClickListener { popupView?.let { runCatching { wm.removeView(it) } }; popupView = null } }
+        val done = TextView(this).apply { text = "DONE"; gravity = Gravity.CENTER; setTextColor(Color.WHITE); setPadding(0, 16, 0, 16); background = GradientDrawable().apply { setColor(Color.parseColor("#1A78FF")); cornerRadius = 20f }; setOnClickListener { popupView?.let { runCatching { wm.removeView(it) } }; popupView = null } }
         box.addView(lbl); box.addView(sb); box.addView(done); popupView = box
         safeAddView(box, WindowManager.LayoutParams(620, WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL, PixelFormat.TRANSLUCENT).apply { gravity = Gravity.CENTER })
     }
@@ -774,7 +774,7 @@ class FloatingOverlayService : Service() {
 
     private fun openCrosshairPicker() {
         popupView?.let { runCatching { wm.removeView(it) } }
-        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(28, 24, 28, 24); background = GradientDrawable().apply { setColor(Color.parseColor("#F2181E29")); setStroke(3, Color.parseColor("#00D2FF")); cornerRadius = 36f } }
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(28, 24, 28, 24); background = GradientDrawable().apply { setColor(Color.parseColor("#EB08253A")); setStroke(3, Color.parseColor("#B320E3FF")); cornerRadius = 36f } }
         box.addView(TextView(this).apply { text = "SELECT CROSSHAIR"; setTextColor(Color.WHITE); textSize = 15f })
         listOf(0..3, 4..7).forEach { range ->
             val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 14, 0, 0) }
@@ -908,59 +908,40 @@ class FloatingOverlayService : Service() {
         handler.post {
             runCatching {
                 val b = screenBounds()
-                val card = LinearLayout(this).apply {
-                    orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
-                    setPadding(56, 36, 56, 32)
-                    background = GradientDrawable().apply {
-                        setColor(Color.parseColor("#EB091224"))
-                        setStroke(4, Color.parseColor("#00D2FF"))
-                        cornerRadius = 44f
-                    }
-                    alpha = 0f; scaleX = 0.65f; scaleY = 0.65f; translationY = 120f
+                val icon = runCatching { packageManager.getApplicationIcon(gamePkg) }.getOrNull()
+                val animView = WaterLaunchAnimationView(this, name, icon).apply {
+                    alpha = 0f
+                    scaleX = 0.92f
+                    scaleY = 0.92f
                 }
-                val rocketBadge = TextView(this).apply {
-                    text = "▲"; setTextColor(Color.parseColor("#00D2FF")); textSize = 26f; setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER
-                    background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.parseColor("#2600D2FF")); setStroke(3, Color.parseColor("#00D2FF")) }
-                    layoutParams = LinearLayout.LayoutParams(92, 92).apply { bottomMargin = 14 }
-                }
-                card.addView(rocketBadge)
-                card.addView(TextView(this).apply {
-                    text = "NEXUS BOOST UP"; setTextColor(Color.parseColor("#00D2FF")); textSize = 18f; setTypeface(null, Typeface.BOLD); letterSpacing = 0.12f
-                })
-                card.addView(TextView(this).apply {
-                    text = "$name  •  INFINITE AIM & 0ms TOUCH"; setTextColor(Color.WHITE); textSize = 12f; setPadding(0, 6, 0, 18)
-                })
-                val barBg = FrameLayout(this).apply {
-                    background = GradientDrawable().apply { setColor(Color.parseColor("#1E293B")); cornerRadius = 14f }
-                    layoutParams = LinearLayout.LayoutParams(460, 10)
-                }
-                val barFill = View(this).apply {
-                    background = GradientDrawable().apply { setColor(Color.parseColor("#00D2FF")); cornerRadius = 14f }
-                    layoutParams = FrameLayout.LayoutParams(460, 10); pivotX = 0f; scaleX = 0f
-                }
-                barBg.addView(barFill); card.addView(barBg)
-
                 val lp = WindowManager.LayoutParams(
-                    WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
+                    b.width(), b.height(),
                     WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                        WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                        WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                        WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
                     PixelFormat.TRANSLUCENT
-                ).apply { gravity = Gravity.CENTER; if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) { layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) { layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES } }
-                runCatching { safeAddView(card, lp) }
-
-                // Phase 1: Pop up into center
-                card.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f).setDuration(380L).setInterpolator(OvershootInterpolator(1.2f)).start()
-                ObjectAnimator.ofFloat(barFill, "scaleX", 0f, 1f).setDuration(1450L).start()
-                ObjectAnimator.ofFloat(rocketBadge, "translationY", 0f, -14f, 0f).setDuration(900L).start()
-
-                // Phase 2: Boost UP from Center straight to Top of screen!
+                ).apply {
+                    gravity = Gravity.TOP or Gravity.START
+                    x = 0; y = 0
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                        fitInsetsTypes = 0
+                        fitInsetsSides = 0
+                    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                    }
+                }
+                safeAddView(animView, lp)
+                animView.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(320L).start()
                 handler.postDelayed({
-                    card.animate()
-                        .translationY(-(b.height() * 0.52f))
-                        .scaleX(0.84f).scaleY(1.10f).alpha(0f)
-                        .setDuration(680L)
-                        .setInterpolator(AccelerateInterpolator(1.8f))
-                        .withEndAction { runCatching { wm.removeView(card) } }
+                    animView.animate()
+                        .alpha(0f)
+                        .scaleX(1.08f)
+                        .scaleY(1.08f)
+                        .setDuration(420L)
+                        .withEndAction { runCatching { wm.removeView(animView) } }
                         .start()
                 }, 1750L)
             }
@@ -997,12 +978,21 @@ class FloatingOverlayService : Service() {
             private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#111827"); style = Paint.Style.FILL }
             private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#00D2FF"); style = Paint.Style.STROKE; strokeWidth = 2.5f }
             private val txt = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textSize = 24f; textAlign = Paint.Align.CENTER; isFakeBoldText = true }
+            private val gloss = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(190, 255, 255, 255) }
+            private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 2.4f; color = Color.parseColor("#D9D8FAFF") }
             override fun onDraw(canvas: Canvas) {
                 nodes.forEach { n ->
-                    val r = if (n.kind == "JOYSTICK") n.radius / 2f else 36f
+                    val r = if (n.kind == "JOYSTICK") n.radius / 2f else 38f
                     val cx = n.x + r + 25f; val cy = n.y + r + 25f
+                    fill.shader = RadialGradient(
+                        cx - r * 0.25f, cy - r * 0.25f, r * 1.1f,
+                        intArrayOf(Color.parseColor("#24FFFFFF"), Color.parseColor("#555CE0FF"), Color.parseColor("#9E20C8FF")),
+                        floatArrayOf(0f, 0.65f, 1f),
+                        Shader.TileMode.CLAMP
+                    )
                     canvas.drawCircle(cx, cy, r, fill)
-                    canvas.drawCircle(cx, cy, r, stroke)
+                    canvas.drawCircle(cx, cy, r, rim)
+                    canvas.drawCircle(cx - r * 0.38f, cy - r * 0.38f, (r * 0.13f).coerceIn(3f, 8f), gloss)
                     canvas.drawText(n.label, cx, cy + 9f, txt)
                 }
             }
