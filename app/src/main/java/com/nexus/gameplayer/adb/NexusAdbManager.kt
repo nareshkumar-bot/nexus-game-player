@@ -158,8 +158,23 @@ class NexusAdbManager private constructor(private val appCtx: Context) : AbsAdbC
                 onStatus("Nexus Input Active")
                 var accX = 0
                 var accY = 0
+                var usedDaemon = (daemonInputSock != null)
                 while (readingKeys) {
-                    val line = reader!!.readLine() ?: break
+                    val line = reader!!.readLine()
+                    if (line == null) {
+                        if (usedDaemon && isConnected && readingKeys) {
+                            usedDaemon = false
+                            runCatching { daemonInputSock?.close() }; daemonInputSock = null
+                            val fbStream = openStream("shell:")
+                            keyStream = fbStream
+                            val fbOut = fbStream.openOutputStream()
+                            fbOut.write("exec getevent -l\n".toByteArray())
+                            fbOut.flush()
+                            reader = BufferedReader(InputStreamReader(fbStream.openInputStream()))
+                            continue
+                        }
+                        break
+                    }
                     val p = line.trim().split(Regex("\\s+"))
                     if (p.size < 2) continue
                     when (p[0]) {
