@@ -215,7 +215,7 @@ private fun DeviceCard(icon: ImageVector, title: String, deviceName: String, con
                     .size(48.dp)
                     .clip(RoundedCornerShape(16.dp))
                     .background(
-                        if (connected) Brush.linearGradient(listOf(glass.accent, Color(0xFFFF9A52)))
+                        if (connected) Brush.linearGradient(listOf(glass.accent, Color(0xFF1A78FF)))
                         else Brush.linearGradient(listOf(glass.chipBg, glass.chipBg))
                     )
                     .border(1.dp, glass.glassBorder, RoundedCornerShape(16.dp)),

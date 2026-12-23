@@ -79,7 +79,7 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
-            var isDarkTheme by remember { mutableStateOf(false) }
+            var isDarkTheme by remember { mutableStateOf(true) }
             var selectedTab by remember { mutableIntStateOf(0) }
             var lastBackMs by remember { mutableLongStateOf(0L) }
             var isActivatedState by remember { mutableStateOf(AdbState.isActivated || InputInjector.daemonReady) }
@@ -119,8 +119,9 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier
                         .fillMaxSize()
                         .background(Brush.verticalGradient(listOf(glass.bgTop, glass.bgMid, glass.bgBottom)))
-                        .statusBarsPadding()
                 ) {
+                    WaterBubbleBackground(modifier = Modifier.fillMaxSize())
+                    Box(modifier = Modifier.fillMaxSize().statusBarsPadding()) {
                     Box(modifier = Modifier.fillMaxSize()) {
                         when (selectedTab) {
                             0 -> HomeScreen(
@@ -190,6 +191,7 @@ class MainActivity : ComponentActivity() {
                             .navigationBarsPadding()
                             .padding(horizontal = 16.dp, vertical = 12.dp)
                     )
+                    }
                 }
 
                 if (showPicker) {
@@ -278,6 +280,13 @@ private fun DockItem(
             color = if (selected) glass.accent else glass.textSecondary,
             fontSize = 10.sp,
             fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium
+        )
+        Spacer(Modifier.height(3.dp))
+        Box(
+            modifier = Modifier
+                .size(if (selected) 5.dp else 0.dp)
+                .clip(androidx.compose.foundation.shape.CircleShape)
+                .background(glass.accent)
         )
     }
 }

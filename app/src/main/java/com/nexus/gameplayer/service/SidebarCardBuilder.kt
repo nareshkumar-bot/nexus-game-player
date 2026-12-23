@@ -14,18 +14,17 @@ object SidebarCardBuilder {
     fun build(ctx: Context, gameName: String, onAction: (String) -> Unit, onClose: () -> Unit): View {
         val card = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(32, 26, 32, 26)
+            setPadding(30, 24, 30, 24)
             elevation = 20f
             background = GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(Color.parseColor("#F0FFF8F0"), Color.parseColor("#EBFFFFFF"), Color.parseColor("#EBF1F6FF"))
+                intArrayOf(Color.parseColor("#E60D3856"), Color.parseColor("#EC071E30"), Color.parseColor("#F004121F"))
             ).apply {
-                setStroke(3, Color.parseColor("#CCFF7029"))
-                cornerRadius = 56f
+                setStroke(3, Color.parseColor("#B320E3FF"))
+                cornerRadius = 52f
             }
         }
 
-        // HarmonyOS Crystal Header
         val hdr = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -39,9 +38,9 @@ object SidebarCardBuilder {
             gravity = Gravity.CENTER
             background = GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.parseColor("#FF7029"), Color.parseColor("#FF9E57"))
-            ).apply { cornerRadius = 24f }
-            layoutParams = LinearLayout.LayoutParams(72, 72).apply { marginEnd = 20 }
+                intArrayOf(Color.parseColor("#20E3FF"), Color.parseColor("#1A78FF"))
+            ).apply { cornerRadius = 24f; setStroke(2, Color.parseColor("#CCF0FCFF")) }
+            layoutParams = LinearLayout.LayoutParams(68, 68).apply { marginEnd = 18 }
         })
         val titleCol = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
@@ -49,14 +48,14 @@ object SidebarCardBuilder {
         }
         titleCol.addView(TextView(ctx).apply {
             text = gameName
-            setTextColor(Color.parseColor("#141926"))
+            setTextColor(Color.parseColor("#F2FAFF"))
             textSize = 15f
             setTypeface(null, Typeface.BOLD)
             maxLines = 1
         })
         titleCol.addView(TextView(ctx).apply {
-            text = "NEXUS CRYSTAL OVERLAY"
-            setTextColor(Color.parseColor("#FF7029"))
+            text = "NEXUS AQUA OVERLAY"
+            setTextColor(Color.parseColor("#20E3FF"))
             textSize = 9.5f
             setTypeface(null, Typeface.BOLD)
         })
@@ -64,26 +63,25 @@ object SidebarCardBuilder {
 
         hdr.addView(TextView(ctx).apply {
             text = "✕"
-            setTextColor(Color.parseColor("#475569"))
+            setTextColor(Color.parseColor("#B8ECFF"))
             textSize = 15f
             setTypeface(null, Typeface.BOLD)
             gravity = Gravity.CENTER
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#1F64748B"))
+                setColor(Color.parseColor("#3320E3FF"))
+                setStroke(2, Color.parseColor("#669CEBFF"))
             }
-            layoutParams = LinearLayout.LayoutParams(68, 68)
+            layoutParams = LinearLayout.LayoutParams(66, 66)
             setOnClickListener { onClose() }
         })
         card.addView(hdr)
 
-        // Divider
         card.addView(View(ctx).apply {
-            setBackgroundColor(Color.parseColor("#2264748B"))
+            setBackgroundColor(Color.parseColor("#3320E3FF"))
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 2)
         })
 
-        // 3x3 Frosted Glass Squircle Tool Grid (exact same actions)
         val grid = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(0, 18, 0, 14)
@@ -100,10 +98,7 @@ object SidebarCardBuilder {
             Triple("✕", "Exit Overlay", "Exit Overlay")
         )
         tools.chunked(3).forEach { rowItems ->
-            val row = LinearLayout(ctx).apply {
-                orientation = LinearLayout.HORIZONTAL
-                setPadding(0, 8, 0, 8)
-            }
+            val row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 8, 0, 8) }
             rowItems.forEach { (icon, title, action) ->
                 val isPrimary = action == "Edit Keymap"
                 val isExit = action == "Exit Overlay"
@@ -117,37 +112,31 @@ object SidebarCardBuilder {
                     text = icon
                     textSize = 18f
                     setTypeface(null, Typeface.BOLD)
-                    setTextColor(
-                        when {
-                            isPrimary -> Color.WHITE
-                            isExit -> Color.parseColor("#EF4444")
-                            else -> Color.parseColor("#1E293B")
-                        }
-                    )
+                    setTextColor(if (isExit) Color.parseColor("#FF6B6B") else Color.WHITE)
                     gravity = Gravity.CENTER
                     background = when {
                         isPrimary -> GradientDrawable(
                             GradientDrawable.Orientation.TL_BR,
-                            intArrayOf(Color.parseColor("#FF7029"), Color.parseColor("#FF9A52"))
-                        ).apply { cornerRadius = 34f }
+                            intArrayOf(Color.parseColor("#20E3FF"), Color.parseColor("#1A78FF"))
+                        ).apply { cornerRadius = 34f; setStroke(2, Color.parseColor("#CCF0FCFF")) }
                         isExit -> GradientDrawable().apply {
-                            setColor(Color.parseColor("#1FEF4444"))
-                            setStroke(2, Color.parseColor("#66EF4444"))
+                            setColor(Color.parseColor("#2EFF4D4D"))
+                            setStroke(2, Color.parseColor("#88FF6B6B"))
                             cornerRadius = 34f
                         }
                         else -> GradientDrawable().apply {
-                            setColor(Color.parseColor("#D9FFFFFF"))
-                            setStroke(2, Color.parseColor("#3394A3B8"))
+                            setColor(Color.parseColor("#384CB8E8"))
+                            setStroke(2, Color.parseColor("#708CEBFF"))
                             cornerRadius = 34f
                         }
                     }
-                    layoutParams = LinearLayout.LayoutParams(104, 104)
+                    layoutParams = LinearLayout.LayoutParams(102, 102)
                 })
                 item.addView(TextView(ctx).apply {
                     text = title
                     textSize = 10.5f
                     setTypeface(null, Typeface.BOLD)
-                    setTextColor(if (isExit) Color.parseColor("#DC2626") else Color.parseColor("#334155"))
+                    setTextColor(if (isExit) Color.parseColor("#FF8A8A") else Color.parseColor("#D6F2FF"))
                     gravity = Gravity.CENTER
                     setPadding(0, 8, 0, 0)
                 })
@@ -157,7 +146,6 @@ object SidebarCardBuilder {
         }
         card.addView(grid)
 
-        // Status Pill Footer
         val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
         val mi = ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
         val usedPct = (((mi.totalMem - mi.availMem) * 100) / mi.totalMem.coerceAtLeast(1L)).toInt()
@@ -168,8 +156,8 @@ object SidebarCardBuilder {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(18, 12, 18, 12)
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#CCFFFFFF"))
-                setStroke(2, Color.parseColor("#2694A3B8"))
+                setColor(Color.parseColor("#33176087"))
+                setStroke(2, Color.parseColor("#558CEBFF"))
                 cornerRadius = 30f
             }
         }
@@ -177,17 +165,17 @@ object SidebarCardBuilder {
             text = "● $mode Mode"
             textSize = 11.5f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(if (mode == "Performance") Color.parseColor("#10B981") else Color.parseColor("#64748B"))
+            setTextColor(if (mode == "Performance") Color.parseColor("#18E6B3") else Color.parseColor("#9AC5DC"))
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         })
         footer.addView(TextView(ctx).apply {
             text = "RAM $usedPct%"
             textSize = 11f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor("#FF7029"))
+            setTextColor(Color.parseColor("#20E3FF"))
             setPadding(16, 4, 16, 4)
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#1FFF7029"))
+                setColor(Color.parseColor("#2E20E3FF"))
                 cornerRadius = 20f
             }
         })
