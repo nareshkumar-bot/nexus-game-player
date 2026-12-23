@@ -689,8 +689,27 @@ class FloatingOverlayService : Service() {
     private fun showEdgeTab() {
         val edge = OverlayPrefs.getEdge(this); val isHoriz = edge == "TOP" || edge == "BOTTOM"
         val wrap = FrameLayout(this)
-        val visualBar = View(this).apply {
-            background = GradientDrawable().apply { setColor(Color.parseColor("#CC1B2432")); setStroke(4, Color.parseColor("#00D2FF")); cornerRadius = 24f }
+        val visualBar = FrameLayout(this).apply {
+            elevation = 14f
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.parseColor("#EBFFF8F0"), Color.parseColor("#E0FFFFFF"))
+            ).apply {
+                setStroke(4, Color.parseColor("#E6FF7029"))
+                cornerRadius = 34f
+            }
+            val badge = TextView(this@FloatingOverlayService).apply {
+                text = "N"
+                textSize = 15f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(Color.WHITE)
+                gravity = Gravity.CENTER
+                background = GradientDrawable(
+                    GradientDrawable.Orientation.TL_BR,
+                    intArrayOf(Color.parseColor("#FF7029"), Color.parseColor("#FF9E57"))
+                ).apply { cornerRadius = 24f }
+            }
+            addView(badge, FrameLayout.LayoutParams(62, 62, Gravity.CENTER))
         }
         val barGravity = when (edge) {
             "RIGHT" -> Gravity.END or Gravity.CENTER_VERTICAL
@@ -698,9 +717,9 @@ class FloatingOverlayService : Service() {
             "BOTTOM" -> Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
             else -> Gravity.START or Gravity.CENTER_VERTICAL
         }
-        wrap.addView(visualBar, FrameLayout.LayoutParams(if (isHoriz) 130 else 24, if (isHoriz) 24 else 130, barGravity))
+        wrap.addView(visualBar, FrameLayout.LayoutParams(92, 92, barGravity).apply { setMargins(8, 8, 8, 8) })
         val p = WindowManager.LayoutParams(
-            if (isHoriz) 220 else 68, if (isHoriz) 68 else 220,
+            112, 112,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT
         ).apply {
