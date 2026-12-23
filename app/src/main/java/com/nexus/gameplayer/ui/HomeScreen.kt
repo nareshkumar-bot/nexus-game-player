@@ -41,7 +41,7 @@ fun HomeScreen(
     onActivateClick: () -> Unit
 ) {
     val ctx = LocalContext.current
-    val devInfo = remember { DeviceMonitor.scan(ctx) }
+    val devInfo = DeviceMonitor.rememberLive(ctx)
     val sensCfg = remember { SensitivityPrefs.load(ctx) }
 
     Column(

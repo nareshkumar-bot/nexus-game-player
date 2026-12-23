@@ -31,7 +31,9 @@ import com.nexus.gameplayer.theme.*
 @Composable
 fun DevicesAndActivationScreen(onOpenActivation: () -> Unit) {
     val ctx = LocalContext.current
-    var info by remember { mutableStateOf(DeviceMonitor.scan(ctx)) }
+    val liveInfo = DeviceMonitor.rememberLive(ctx)
+    var info by remember { mutableStateOf(liveInfo) }
+    androidx.compose.runtime.LaunchedEffect(liveInfo) { info = liveInfo }
     val isActivated = AdbState.isActivated
 
     Column(

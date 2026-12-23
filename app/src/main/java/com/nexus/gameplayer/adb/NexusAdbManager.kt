@@ -148,9 +148,11 @@ class NexusAdbManager private constructor(private val appCtx: Context) : AbsAdbC
                     val stream = openStream("shell:")
                     keyStream = stream
                     val out = stream.openOutputStream()
-                    val cmd = "pkill -f '[n]exus_grab' 2>/dev/null; sleep 0.08; rm -f /data/local/tmp/nexus_grab; " +
-                        "if [ -f \"$binPath\" ]; then cp -f \"$binPath\" /data/local/tmp/nexus_grab 2>/dev/null && chmod 755 /data/local/tmp/nexus_grab && exec /data/local/tmp/nexus_grab; fi; " +
-                        "exec getevent -l\n"
+                    val cmd = "if [ -f /data/local/tmp/nexus_grab.pid ]; then kill \$(cat /data/local/tmp/nexus_grab.pid) 2>/dev/null; sleep 0.08; fi; " +
+                        "if [ -f \"$binPath\" ]; then cp -f \"$binPath\" /data/local/tmp/nexus_grab 2>/dev/null; chmod 755 /data/local/tmp/nexus_grab 2>/dev/null; fi; " +
+                        "if [ -x /data/local/tmp/nexus_grab ]; then exec /data/local/tmp/nexus_grab; " +
+                        "elif [ -x \"$binPath\" ]; then exec \"$binPath\"; " +
+                        "else exec getevent -l; fi\n"
                     out.write(cmd.toByteArray())
                     out.flush()
                     reader = BufferedReader(InputStreamReader(stream.openInputStream()))
@@ -181,6 +183,7 @@ class NexusAdbManager private constructor(private val appCtx: Context) : AbsAdbC
                         "K" -> if (p.size >= 3) onKey(linuxCodeToKey(p[1].toIntOrNull() ?: 0), p[2] == "1")
                         "R" -> if (p.size >= 3) onMouseMove(p[1].toIntOrNull() ?: 0, p[2].toIntOrNull() ?: 0)
                         "W" -> onMouseWheel(p[1].toIntOrNull() ?: 0)
+                        "S" -> if (p.size >= 3) onStatus("Grab ${p[2]}/${p[1]}")
                         else -> {
                             // Fallback parser for getevent -l
                             if (p.size >= 4) {
@@ -228,7 +231,7 @@ class NexusAdbManager private constructor(private val appCtx: Context) : AbsAdbC
         keyStream = null
         if (killRemote && isConnected) {
             Executors.newSingleThreadExecutor().execute {
-                runCatching { openStream("shell:pkill -f '[n]exus_grab' 2>/dev/null").close() }
+                runCatching { openStream("shell:if [ -f /data/local/tmp/nexus_grab.pid ]; then kill \$(cat /data/local/tmp/nexus_grab.pid) 2>/dev/null; fi").close() }
             }
         }
     }

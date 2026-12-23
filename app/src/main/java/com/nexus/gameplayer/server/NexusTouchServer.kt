@@ -14,7 +14,9 @@ import java.net.Socket
 import java.util.concurrent.Executors
 
 object NexusTouchServer {
-    private const val PROTO = "PONG_V3"
+    private const val PROTO = "PONG_V4"
+    @Volatile private var grabBinPath = ""
+    @Volatile private var activeGrabProc: Process? = null
     private val pointers = LinkedHashMap<Int, FloatArray>()
     private var downTime = 0L
     private var imInstance: Any? = null
@@ -30,6 +32,8 @@ object NexusTouchServer {
         val dIdx = args.indexOf("--daemon")
         if (dIdx >= 0) {
             daemonTag = args.getOrNull(dIdx + 1) ?: ""
+            grabBinPath = args.getOrNull(dIdx + 2) ?: ""
+            runCatching { java.io.File("/data/local/tmp/nexus_daemon.pid").writeText("${android.os.Process.myPid()}\n") }
             startDaemonServers()
             return
         }
@@ -72,7 +76,8 @@ object NexusTouchServer {
                 when (line) {
                     "PING" -> out.println("$PROTO $daemonTag")
                     "QUIT" -> {
-                        runCatching { ProcessBuilder("/system/bin/sh", "-c", "pkill -f '[n]exus_grab' 2>/dev/null").start() }
+                        stopActiveGrab()
+                        runCatching { java.io.File("/data/local/tmp/nexus_daemon.pid").delete() }
                         runCatching { sock.close() }
                         System.exit(0)
                     }
@@ -83,24 +88,73 @@ object NexusTouchServer {
         runCatching { sock.close() }
     }
 
+    private fun stopActiveGrab() {
+        val prev = activeGrabProc
+        activeGrabProc = null
+        if (prev != null) {
+            runCatching { prev.destroy() }
+            SystemClock.sleep(50)
+            runCatching { if (prev.isAlive) prev.destroyForcibly() }
+        }
+        runCatching {
+            val pf = java.io.File("/data/local/tmp/nexus_grab.pid")
+            if (pf.exists()) {
+                val pid = pf.readText().trim().toIntOrNull()
+                if (pid != null && pid > 1) { android.os.Process.sendSignal(pid, 15); SystemClock.sleep(50) }
+                pf.delete()
+            }
+        }
+    }
+
+    private fun pickGrabExecutable(): String? {
+        val tmp = java.io.File("/data/local/tmp/nexus_grab")
+        if (tmp.exists() && tmp.canExecute()) return tmp.absolutePath
+        if (grabBinPath.isNotBlank()) {
+            val apkBin = java.io.File(grabBinPath)
+            if (apkBin.exists() && apkBin.canExecute()) return apkBin.absolutePath
+        }
+        return null
+    }
+
     private fun handleInputClient(sock: Socket) {
         var proc: Process? = null
         runCatching {
             sock.tcpNoDelay = true
             val out = PrintWriter(sock.getOutputStream(), true)
             out.println("READY")
-            val cmd = "pkill -f '[n]exus_grab' 2>/dev/null; sleep 0.08; " +
-                "if [ -x /data/local/tmp/nexus_grab ]; then exec /data/local/tmp/nexus_grab; else exec getevent -l; fi"
-            proc = ProcessBuilder("/system/bin/sh", "-c", cmd).redirectErrorStream(false).start()
-            val reader = BufferedReader(InputStreamReader(proc!!.inputStream))
-            while (!sock.isClosed) {
-                val line = reader.readLine() ?: break
-                out.println(line)
-                if (out.checkError()) break
+            stopActiveGrab()
+            val grabExe = pickGrabExecutable()
+            val startedAt = SystemClock.uptimeMillis()
+            var receivedAny = false
+            if (grabExe != null) {
+                proc = runCatching { ProcessBuilder(grabExe).redirectErrorStream(false).start() }.getOrNull()
+                activeGrabProc = proc
+                if (proc != null) {
+                    val reader = BufferedReader(InputStreamReader(proc!!.inputStream))
+                    while (!sock.isClosed) {
+                        val line = reader.readLine() ?: break
+                        receivedAny = true
+                        out.println(line)
+                        if (out.checkError()) break
+                    }
+                }
+            }
+            if (!sock.isClosed && !out.checkError() && (!receivedAny || (SystemClock.uptimeMillis() - startedAt < 1000L))) {
+                runCatching { proc?.destroyForcibly() }
+                proc = ProcessBuilder("/system/bin/getevent", "-l").redirectErrorStream(false).start()
+                activeGrabProc = proc
+                val fbReader = BufferedReader(InputStreamReader(proc!!.inputStream))
+                while (!sock.isClosed) {
+                    val line = fbReader.readLine() ?: break
+                    out.println(line)
+                    if (out.checkError()) break
+                }
             }
         }
-        runCatching { proc?.destroyForcibly() }
-        runCatching { ProcessBuilder("/system/bin/sh", "-c", "pkill -f '[n]exus_grab' 2>/dev/null").start() }
+        runCatching { proc?.destroy() }
+        SystemClock.sleep(40)
+        runCatching { if (proc?.isAlive == true) proc?.destroyForcibly() }
+        if (activeGrabProc === proc) activeGrabProc = null
         runCatching { sock.close() }
     }
 

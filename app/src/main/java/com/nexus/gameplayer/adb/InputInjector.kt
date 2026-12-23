@@ -30,7 +30,7 @@ object InputInjector {
     private fun expectedTag(): String = appCtx?.applicationInfo?.sourceDir ?: ""
 
     private fun connectDaemonSocket(): Boolean {
-        val want = "PONG_V3 ${expectedTag()}".trim()
+        val want = "PONG_V4 ${expectedTag()}".trim()
         return runCatching {
             val s = Socket()
             s.connect(InetSocketAddress("127.0.0.1", 27183), 250)
@@ -93,10 +93,11 @@ object InputInjector {
             runCatching {
                 val apkPath = ctx.applicationInfo.sourceDir
                 val binPath = "${ctx.applicationInfo.nativeLibraryDir}/libnexus_grab.so"
-                val launchCmd = "cp -f \"$binPath\" /data/local/tmp/nexus_grab 2>/dev/null; chmod 755 /data/local/tmp/nexus_grab; " +
-                    "pkill -9 -f '[n]exus_grab' 2>/dev/null; pkill -9 -f '[N]exusTouchServer' 2>/dev/null; sleep 0.15; " +
-                    "export CLASSPATH=\"$apkPath\"; " +
-                    "(setsid app_process / com.nexus.gameplayer.server.NexusTouchServer --daemon \"$apkPath\" </dev/null >/data/local/tmp/nexus_daemon.log 2>&1 </dev/null &)"
+                val launchCmd = "if [ -f /data/local/tmp/nexus_grab.pid ]; then kill -9 \$(cat /data/local/tmp/nexus_grab.pid) 2>/dev/null; rm -f /data/local/tmp/nexus_grab.pid; fi; " +
+                    "if [ -f /data/local/tmp/nexus_daemon.pid ]; then kill -9 \$(cat /data/local/tmp/nexus_daemon.pid) 2>/dev/null; rm -f /data/local/tmp/nexus_daemon.pid; fi; " +
+                    "cp -f \"$binPath\" /data/local/tmp/nexus_grab 2>/dev/null; chmod 755 /data/local/tmp/nexus_grab 2>/dev/null; " +
+                    "sleep 0.12; export CLASSPATH=\"$apkPath\"; " +
+                    "(setsid app_process / com.nexus.gameplayer.server.NexusTouchServer --daemon \"$apkPath\" \"$binPath\" </dev/null >/data/local/tmp/nexus_daemon.log 2>&1 &)"
                 mgr.execShell(launchCmd)
                 for (attempt in 1..12) {
                     Thread.sleep(160L)
