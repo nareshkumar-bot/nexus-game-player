@@ -4,6 +4,9 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.text.Editable
+import android.text.InputType
+import android.text.TextWatcher
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -41,21 +44,16 @@ object SensitivityPanel {
             }
         }
 
-        // Draggable Header
         val hdr = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         hdr.addView(TextView(ctx).apply {
-            text = "🎯 SENSITIVITY ENGINE"
+            text = "🎯 SENSITIVITY PRO ENGINE"
             setTextColor(Color.parseColor(accentHex))
             textSize = 15.5f
             setTypeface(null, Typeface.BOLD)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         })
         hdr.addView(TextView(ctx).apply {
-            text = "✕"
-            setTextColor(Color.WHITE)
-            textSize = 16f
-            setTypeface(null, Typeface.BOLD)
-            gravity = Gravity.CENTER
+            text = "✕"; setTextColor(Color.WHITE); textSize = 16f; setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER
             background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.parseColor(chipHex)) }
             layoutParams = LinearLayout.LayoutParams(64, 64)
             setOnClickListener { onSensKey = null; onClose() }
@@ -73,50 +71,92 @@ object SensitivityPanel {
         val scroll = ScrollView(ctx).apply {
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
         }
-        val body = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 14, 0, 8) }
+        val body = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 12, 0, 8) }
 
         fun sectionTitle(txt: String) = TextView(ctx).apply {
-            text = txt
-            setTextColor(Color.parseColor(accentHex))
-            textSize = 11.5f
-            setTypeface(null, Typeface.BOLD)
+            text = txt; setTextColor(Color.parseColor(accentHex)); textSize = 11.5f; setTypeface(null, Typeface.BOLD)
             setPadding(0, 14, 0, 6)
         }
 
-        fun sliderRow(label: String, max: Int, initProg: Int, fmt: (Int) -> String, onChange: (Int) -> Unit): SeekBar {
+        fun editableSliderRow(
+            label: String,
+            minVal: Int,
+            maxVal: Int,
+            initVal: Int,
+            hintSub: String = "",
+            onChange: (Int) -> Unit
+        ): Pair<SeekBar, EditText> {
+            var syncing = false
             val rowHdr = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-            val lblTv = TextView(ctx).apply {
-                text = label; setTextColor(Color.WHITE); textSize = 12.5f; setTypeface(null, Typeface.BOLD)
+            val lblCol = LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             }
-            val valTv = TextView(ctx).apply {
-                text = fmt(initProg); setTextColor(Color.parseColor(accentHex)); textSize = 12.5f; setTypeface(null, Typeface.BOLD)
+            lblCol.addView(TextView(ctx).apply {
+                text = label; setTextColor(Color.WHITE); textSize = 12.5f; setTypeface(null, Typeface.BOLD)
+            })
+            if (hintSub.isNotEmpty()) {
+                lblCol.addView(TextView(ctx).apply {
+                    text = hintSub; setTextColor(Color.parseColor("#9AC5DC")); textSize = 10f
+                })
             }
-            rowHdr.addView(lblTv); rowHdr.addView(valTv)
+            val edit = EditText(ctx).apply {
+                setText(initVal.toString())
+                setTextColor(Color.WHITE)
+                textSize = 13f
+                setTypeface(null, Typeface.BOLD)
+                gravity = Gravity.CENTER
+                inputType = if (minVal < 0) InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_SIGNED else InputType.TYPE_CLASS_NUMBER
+                setPadding(16, 8, 16, 8)
+                background = GradientDrawable().apply {
+                    setColor(Color.parseColor(chipHex))
+                    setStroke(2, Color.parseColor(accentHex))
+                    cornerRadius = 16f
+                }
+                layoutParams = LinearLayout.LayoutParams(150, LinearLayout.LayoutParams.WRAP_CONTENT)
+            }
+            rowHdr.addView(lblCol); rowHdr.addView(edit)
             body.addView(rowHdr)
+
             val sb = SeekBar(ctx).apply {
-                this.max = max
-                progress = initProg
+                max = maxVal - minVal
+                progress = (initVal - minVal).coerceIn(0, maxVal - minVal)
                 setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                    override fun onProgressChanged(s: SeekBar?, v: Int, fromUser: Boolean) {
-                        valTv.text = fmt(v)
+                    override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) {
+                        if (syncing) return
+                        syncing = true
+                        val v = p + minVal
+                        edit.setText(v.toString())
+                        edit.setSelection(edit.text.length)
                         onChange(v)
+                        syncing = false
                     }
                     override fun onStartTrackingTouch(s: SeekBar?) {}
                     override fun onStopTrackingTouch(s: SeekBar?) {}
                 })
             }
+            edit.addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+                override fun afterTextChanged(s: Editable?) {
+                    if (syncing) return
+                    val raw = s?.toString()?.trim() ?: return
+                    if (raw.isEmpty() || raw == "-") return
+                    val parsed = raw.toIntOrNull() ?: return
+                    val clamped = parsed.coerceIn(minVal, maxVal)
+                    syncing = true
+                    sb.progress = clamped - minVal
+                    onChange(clamped)
+                    syncing = false
+                }
+            })
             body.addView(sb, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = 8 })
-            return sb
+            return sb to edit
         }
 
         fun keyBindRow(title: String, initialKey: String, onPicked: (String) -> Unit) {
             var cur = initialKey
-            val row = LinearLayout(ctx).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(0, 6, 0, 10)
-            }
+            val row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, 6, 0, 10) }
             row.addView(TextView(ctx).apply {
                 text = title; setTextColor(Color.parseColor("#D6F2FF")); textSize = 12.5f; setTypeface(null, Typeface.BOLD)
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -131,8 +171,7 @@ object SensitivityPanel {
                 bindBtn.text = "PRESS KEY..."
                 bindBtn.background = GradientDrawable().apply { setColor(Color.parseColor("#F59E0B")); cornerRadius = 20f }
                 onSensKey = { k ->
-                    cur = k
-                    onPicked(k)
+                    cur = k; onPicked(k)
                     bindBtn.text = "KEY: $k"
                     bindBtn.background = GradientDrawable().apply { setColor(Color.parseColor(deepHex)); cornerRadius = 20f }
                     onSensKey = null
@@ -153,56 +192,48 @@ object SensitivityPanel {
             body.addView(row)
         }
 
-        // 1. ULTRA SMOOTH MOUSE ENGINE (0 - 100)
-        body.addView(sectionTitle("1. ULTRA SMOOTH MOUSE (0 - 100)"))
-        sliderRow("Smoothness & Speed Boost", 100, smoothVal, { "$it / 100" }) { smoothVal = it }
+        // 1. ULTRA SMOOTH MOUSE ENGINE (0 - 200, Editable)
+        body.addView(sectionTitle("1. ULTRA SMOOTH MOUSE ENGINE (0 - 200)"))
+        editableSliderRow(
+            "Smooth & Speed Boost", 0, 200, smoothVal,
+            "Type number directly (0 = Raw, 100 = Pro, 200 = Hyper Smooth)"
+        ) { smoothVal = it }
 
         body.addView(View(ctx).apply {
             setBackgroundColor(Color.parseColor("#33FFFFFF"))
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 2).apply { topMargin = 6; bottomMargin = 6 }
         })
 
-        // 2. AUTO HEADSHOT (KEY + SPEED 0-500 + LIMIT 0-500)
-        body.addView(sectionTitle("2. AUTO HEADSHOT (SMOOTH UP DRAG)"))
-        keyBindRow("Headshot Trigger Key", hsKey) { hsKey = it }
-        sliderRow("Drag Speed", 500, hsSpeed, { if (it == 0) "OFF" else "$it / 500" }) { hsSpeed = it }
-        sliderRow("Drag Limit (Height)", 500, hsLimit, { if (it == 0) "OFF" else "$it / 500" }) { hsLimit = it }
+        // 2. AUTO HEADSHOT (VIEW LOCK ONLY + LONG-PRESS CONTINUOUS DRAG)
+        body.addView(sectionTitle("2. AUTO HEADSHOT (AIM LOCK ONLY • LONG PRESS)"))
+        keyBindRow("Headshot Key (e.g. Mouse-L)", hsKey) { hsKey = it }
+        editableSliderRow("Drag Speed (0 - 500)", 0, 500, hsSpeed, "0 = OFF • Higher = faster smooth head drag") { hsSpeed = it }
+        editableSliderRow("Drag Limit (0 - 500)", 0, 500, hsLimit, "0 = Continuous drag till key release • 1-500 = Height cap") { hsLimit = it }
 
         body.addView(View(ctx).apply {
             setBackgroundColor(Color.parseColor("#33FFFFFF"))
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 2).apply { topMargin = 6; bottomMargin = 6 }
         })
 
-        // 3. RECOIL CONTROL (-100 TO +100 + SEPARATE KEY)
-        body.addView(sectionTitle("3. RECOIL CONTROL (-100 DOWN  /  +100 UP)"))
-        keyBindRow("Recoil Trigger Key", recoilKey) { recoilKey = it }
-        val recSb = sliderRow(
-            "Recoil Auto Drag",
-            200,
-            recoilVal + 100,
-            { p ->
-                val v = p - 100
-                when {
-                    v == 0 -> "0 (OFF)"
-                    v > 0 -> "+$v (UP)"
-                    else -> "$v (DOWN)"
-                }
-            }
-        ) { recoilVal = it - 100 }
+        // 3. RECOIL CONTROL (-100 TO +100, SEPARATE KEY, EDITABLE)
+        body.addView(sectionTitle("3. RECOIL CONTROL (-100 DOWN / +100 UP)"))
+        keyBindRow("Recoil Key", recoilKey) { recoilKey = it }
+        val (recSb, recEd) = editableSliderRow(
+            "Recoil Auto Drag (-100 to +100)", -100, 100, recoilVal,
+            "0 = OFF • + = Upward drag • - = Downward drag"
+        ) { recoilVal = it }
 
         val zeroBtn = TextView(ctx).apply {
-            text = "SET RECOIL 0 (OFF)"
-            setTextColor(Color.parseColor(accentHex)); textSize = 11f; setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER
+            text = "SET RECOIL 0 (OFF)"; setTextColor(Color.parseColor(accentHex)); textSize = 11f; setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER
             setPadding(16, 8, 16, 8)
             background = GradientDrawable().apply { setColor(Color.parseColor(chipHex)); cornerRadius = 16f }
-            setOnClickListener { recoilVal = 0; recSb.progress = 100 }
+            setOnClickListener { recoilVal = 0; recSb.progress = 100; recEd.setText("0") }
         }
         body.addView(zeroBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = 8 })
 
         scroll.addView(body)
         card.addView(scroll)
 
-        // Bottom Buttons
         val btnRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 14, 0, 0) }
         btnRow.addView(TextView(ctx).apply {
             text = "CLOSE"; setTextColor(Color.WHITE); textSize = 12.5f; setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER; setPadding(0, 18, 0, 18)
@@ -226,14 +257,14 @@ object SensitivityPanel {
                 OverlayPrefs.setRecoilKey(ctx, recoilKey)
                 OverlayPrefs.setRecoilStrength(ctx, recoilVal)
                 onUpdated()
-                Toast.makeText(ctx, "Sensitivity Engine Saved!", Toast.LENGTH_SHORT).show()
+                Toast.makeText(ctx, "Sensitivity Pro Saved!", Toast.LENGTH_SHORT).show()
                 onClose()
             }
         })
         card.addView(btnRow)
 
-        val maxH = (ctx.resources.displayMetrics.heightPixels * 0.86f).toInt()
-        val cardW = (ctx.resources.displayMetrics.widthPixels * 0.82f).toInt().coerceIn(620, 820)
+        val maxH = (ctx.resources.displayMetrics.heightPixels * 0.88f).toInt()
+        val cardW = (ctx.resources.displayMetrics.widthPixels * 0.84f).toInt().coerceIn(640, 860)
         root.addView(card, FrameLayout.LayoutParams(cardW, maxH, Gravity.CENTER))
         return root
     }

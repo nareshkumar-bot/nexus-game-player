@@ -160,9 +160,10 @@ class FloatingOverlayService : Service() {
 
     private val aimFrameCallback = object : Choreographer.FrameCallback {
         override fun doFrame(frameTimeNanos: Long) {
-            val needLoop = isViewLocked || hsActive || recoilActive
-            if (!aimLoopRunning || !needLoop || !isOverlayVisible || editorOverlay != null) {
+            if (!aimLoopRunning || !isViewLocked || !isOverlayVisible || editorOverlay != null) {
                 aimLoopRunning = false
+                hsActive = false
+                recoilActive = false
                 return
             }
             val dtSec = if (lastFrameNs == 0L) 0.0083f else ((frameTimeNanos - lastFrameNs) / 1_000_000_000f).coerceIn(0.002f, 0.025f)
@@ -173,7 +174,6 @@ class FloatingOverlayService : Service() {
 
             val vNode = ActiveGameState.cachedNodes.firstOrNull { it.kind == "VIEW" }
             if (vNode != null) {
-                val b = screenBounds()
                 val cx = vNode.x + 67f; val cy = vNode.y + 67f
                 if (!viewDown) {
                     viewCurX = cx; viewCurY = cy; targetViewX = cx; targetViewY = cy; viewDown = true
@@ -181,36 +181,40 @@ class FloatingOverlayService : Service() {
                     InputInjector.down(1, cx, cy)
                 }
 
-                // 1. Ultra-Smooth Zero-Jitter Mouse Aim (0 - 100)
-                val smoothLvl = cachedSmoothSens.coerceIn(0, 100)
-                if (isViewLocked && (rdx != 0f || rdy != 0f)) {
+                // 1. Ultra-Smooth Infinite Mouse Aim (0 - 200, NO boundary reset ever -> Fire & WASD never stick!)
+                val smoothLvl = cachedSmoothSens.coerceIn(0, 200)
+                if (rdx != 0f || rdy != 0f) {
                     val rawMag = kotlin.math.hypot(rdx.toDouble(), rdy.toDouble()).toFloat()
-                    // Sub-pixel jitter filter for micro hand tremor
-                    val jitterGain = if (smoothLvl > 0 && rawMag < 1.0f) (0.55f + 0.45f * rawMag) else 1f
-                    val sensBoost = (0.45f + (smoothLvl / 100f) * 1.95f) * cachedDpiScale
+                    val jitterGain = if (smoothLvl > 0 && rawMag < 1.15f) (0.50f + 0.43f * rawMag) else 1f
+                    val sensBoost = (0.45f + (smoothLvl / 100f) * 1.45f) * cachedDpiScale
                     val nodeMultX = (vNode.sensX / 150f).coerceIn(0.35f, 3.5f)
                     val nodeMultY = (vNode.sensY / 150f).coerceIn(0.35f, 3.5f)
                     targetViewX += rdx * nodeMultX * sensBoost * jitterGain
                     targetViewY += rdy * nodeMultY * sensBoost * jitterGain
                 }
 
-                // 2. Auto Headshot (Smooth Upward Drag with Drag Speed + Drag Limit 0-500)
-                if (hsActive && cachedHsSpeed > 0 && cachedHsLimit > 0) {
-                    val limitPx = cachedHsLimit * cachedDpiScale
-                    val rem = limitPx - hsDraggedPx
-                    if (rem > 0.25f) {
-                        val baseSpd = cachedHsSpeed * 7.5f * cachedDpiScale
-                        val easeZone = (limitPx * 0.24f).coerceAtLeast(12f)
-                        val ease = (rem / easeZone).coerceIn(0.30f, 1.0f)
-                        val step = (baseSpd * ease * dtSec).coerceAtMost(rem)
+                // 2. Auto Headshot (ONLY when View Locked, smooth continuous drag on long press, never blocks manual aim!)
+                if (hsActive && cachedHsSpeed > 0) {
+                    val baseSpd = cachedHsSpeed * 4.8f * cachedDpiScale
+                    if (cachedHsLimit <= 0) {
+                        // Unlimited continuous upward drag while trigger key is held
+                        val step = baseSpd * dtSec
                         targetViewY -= step
                         hsDraggedPx += step
                     } else {
-                        hsActive = false
+                        val limitPx = cachedHsLimit * 3.0f * cachedDpiScale
+                        val rem = limitPx - hsDraggedPx
+                        if (rem > 0.25f) {
+                            val easeZone = (limitPx * 0.22f).coerceAtLeast(16f)
+                            val ease = (rem / easeZone).coerceIn(0.35f, 1.0f)
+                            val step = (baseSpd * ease * dtSec).coerceAtMost(rem)
+                            targetViewY -= step
+                            hsDraggedPx += step
+                        }
                     }
                 }
 
-                // 3. Recoil Auto-Drag (-100 Down to +100 Up, 0 = Off)
+                // 3. Recoil Control (-100 Down to +100 Up, ONLY when View Locked, continuous while held)
                 if (recoilActive && cachedRecoilVal != 0) {
                     val rv = cachedRecoilVal
                     val mag = abs(rv).toFloat()
@@ -219,30 +223,21 @@ class FloatingOverlayService : Service() {
                     if (rv > 0) targetViewY -= step else targetViewY += step
                 }
 
-                // Safe border re-anchor so auto-drag never stalls at screen edge
-                val edgePad = 36f
-                if (targetViewY < edgePad || targetViewY > b.height() - edgePad || targetViewX < edgePad || targetViewX > b.width() - edgePad) {
-                    InputInjector.up(1, viewCurX, viewCurY)
-                    viewCurX = cx; viewCurY = cy; targetViewX = cx; targetViewY = cy
-                    lastSentViewFx = cx; lastSentViewFy = cy
-                    InputInjector.down(1, cx, cy)
-                }
-
-                // 4. Velocity-Adaptive 120Hz Smooth Interpolation (0ms lag on flicks, silky on tracking)
+                // 4. Zero-Lag Velocity-Adaptive 120Hz Interpolation (unbounded coordinates — never lifts pointer 1)
                 val remX = targetViewX - viewCurX
                 val remY = targetViewY - viewCurY
                 val remDist = kotlin.math.hypot(remX.toDouble(), remY.toDouble()).toFloat()
-                if (remDist > 0.04f) {
-                    if (smoothLvl == 0 || remDist < 0.20f) {
+                if (remDist > 0.03f) {
+                    if (smoothLvl == 0 || remDist < 0.18f) {
                         viewCurX = targetViewX; viewCurY = targetViewY
                     } else {
-                        val velBoost = (remDist * 1.4f).coerceAtMost(95f)
-                        val cutoff = (26f + (100 - smoothLvl) * 0.45f + velBoost)
-                        val blend = (1.0 - kotlin.math.exp((-dtSec * cutoff).toDouble())).toFloat().coerceIn(0.24f, 0.92f)
+                        val velBoost = (remDist * 1.65f).coerceAtMost(120f)
+                        val cutoff = (22f + (200 - smoothLvl) * 0.28f + velBoost)
+                        val blend = (1.0 - kotlin.math.exp((-dtSec * cutoff).toDouble())).toFloat().coerceIn(0.22f, 0.94f)
                         viewCurX += remX * blend
                         viewCurY += remY * blend
                     }
-                    if (lastSentViewFx.isNaN() || lastSentViewFy.isNaN() || abs(viewCurX - lastSentViewFx) >= 0.15f || abs(viewCurY - lastSentViewFy) >= 0.15f) {
+                    if (lastSentViewFx.isNaN() || lastSentViewFy.isNaN() || abs(viewCurX - lastSentViewFx) >= 0.12f || abs(viewCurY - lastSentViewFy) >= 0.12f) {
                         lastSentViewFx = viewCurX; lastSentViewFy = viewCurY
                         InputInjector.move(1, viewCurX, viewCurY)
                     }
@@ -444,11 +439,11 @@ class FloatingOverlayService : Service() {
             val dist = kotlin.math.hypot(dx.toDouble(), dy.toDouble()).toFloat()
 
             if (dist > 0.15f) {
-                val smoothLvl = cachedSmoothSens.coerceIn(0, 100)
+                val smoothLvl = cachedSmoothSens.coerceIn(0, 200)
                 if (smoothLvl == 0 || dist < 0.4f) {
                     cursorX = tx; cursorY = ty
                 } else {
-                    val cutoff = 42f + (100 - smoothLvl) * 0.55f + (dist * 1.8f).coerceAtMost(120f)
+                    val cutoff = 40f + (200 - smoothLvl) * 0.30f + (dist * 1.8f).coerceAtMost(120f)
                     val blend = (1.0 - kotlin.math.exp((-dtSec * cutoff).toDouble())).toFloat().coerceIn(0.35f, 0.95f)
                     cursorX += dx * blend
                     cursorY += dy * blend
@@ -633,7 +628,7 @@ class FloatingOverlayService : Service() {
                 if (!isViewLocked) {
                     if (abs(dx) > 360 || abs(dy) > 360) return@startInputListener
                     if (System.currentTimeMillis() - lastRightClickMs < 25L) return@startInputListener
-                    val smoothBoost = 0.65f + (cachedSmoothSens / 100f) * 1.45f
+                    val smoothBoost = 0.65f + (cachedSmoothSens.coerceIn(0, 200) / 100f) * 1.15f
                     val dexSafeY = if (activeDisplayId != Display.DEFAULT_DISPLAY) 64f else 0f
                     synchronized(cursorLockObj) {
                         cursorTargetX = (cursorTargetX + dx * smoothBoost).coerceIn(0f, b.width().toFloat())
@@ -668,7 +663,7 @@ class FloatingOverlayService : Service() {
             lastSentViewFx = viewCurX; lastSentViewFy = viewCurY
             startAimLoop()
         } else {
-            isFiring = false
+            isFiring = false; hsActive = false; recoilActive = false
             stopAimLoop()
             if (viewDown) {
                 viewDown = false
@@ -701,16 +696,16 @@ class FloatingOverlayService : Service() {
         if (viewNode != null && keysMatch(viewNode.label, keyName)) { toggleMouseLock(); return }
         if (viewNode != null && viewNode.resetViewKey != "Empty" && keysMatch(viewNode.resetViewKey, keyName)) { resetViewFinger(); return }
 
-        // Independent Auto Headshot Trigger (never blocks normal key / fire tap!)
-        if (cachedHsKey != "Empty" && keysMatch(cachedHsKey, keyName) && cachedHsSpeed > 0 && cachedHsLimit > 0 && viewNode != null) {
+        // Auto Headshot Trigger: ONLY active when View Lock is ON (works with long press + live aim!)
+        if (isViewLocked && cachedHsKey != "Empty" && keysMatch(cachedHsKey, keyName) && cachedHsSpeed > 0 && viewNode != null) {
             hsDraggedPx = 0f
             hsActive = true
             ensureViewFingerDown()
             startAimLoop()
         }
 
-        // Independent Recoil Trigger (never blocks normal key / fire tap!)
-        if (cachedRecoilKey != "Empty" && keysMatch(cachedRecoilKey, keyName) && cachedRecoilVal != 0 && viewNode != null) {
+        // Recoil Trigger: ONLY active when View Lock is ON
+        if (isViewLocked && cachedRecoilKey != "Empty" && keysMatch(cachedRecoilKey, keyName) && cachedRecoilVal != 0 && viewNode != null) {
             recoilActive = true
             ensureViewFingerDown()
             startAimLoop()
@@ -881,15 +876,36 @@ class FloatingOverlayService : Service() {
     private fun showEdgeTab() {
         val edge = OverlayPrefs.getEdge(this); val isHoriz = edge == "TOP" || edge == "BOTTOM"
         val wrap = FrameLayout(this)
-        val isFire = OverlayPrefs.isFireMode(this)
-        val visualBar = View(this).apply {
-            background = GradientDrawable(
-                GradientDrawable.Orientation.TOP_BOTTOM,
-                if (isFire) intArrayOf(Color.parseColor("#CC421506"), Color.parseColor("#E61F0702"))
-                else intArrayOf(Color.parseColor("#CC0A2842"), Color.parseColor("#E606192B"))
-            ).apply {
-                setStroke(4, Color.parseColor(if (isFire) "#FF8C2B" else "#20E3FF"))
-                cornerRadius = 24f
+        val visualBar = object : View(this) {
+            private val prefs = getSharedPreferences("nexus_settings", MODE_PRIVATE)
+            private val prefListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+                if (key == "fire_mode") {
+                    handler.post {
+                        applyEdgeStyle()
+                        cursorView?.invalidate()
+                    }
+                }
+            }
+            fun applyEdgeStyle() {
+                val fire = OverlayPrefs.isFireMode(this@FloatingOverlayService)
+                background = GradientDrawable(
+                    GradientDrawable.Orientation.TOP_BOTTOM,
+                    if (fire) intArrayOf(Color.parseColor("#E65C1B06"), Color.parseColor("#F0290902"))
+                    else intArrayOf(Color.parseColor("#CC0A2842"), Color.parseColor("#E606192B"))
+                ).apply {
+                    setStroke(4, Color.parseColor(if (fire) "#FF8C2B" else "#20E3FF"))
+                    cornerRadius = 24f
+                }
+            }
+            init { applyEdgeStyle() }
+            override fun onAttachedToWindow() {
+                super.onAttachedToWindow()
+                applyEdgeStyle()
+                prefs.registerOnSharedPreferenceChangeListener(prefListener)
+            }
+            override fun onDetachedFromWindow() {
+                prefs.unregisterOnSharedPreferenceChangeListener(prefListener)
+                super.onDetachedFromWindow()
             }
         }
         val barGravity = when (edge) {
@@ -958,7 +974,7 @@ class FloatingOverlayService : Service() {
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
-        )
+        ).apply { softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE }
         safeAddView(panel, p); bringCursorToTop()
     }
 

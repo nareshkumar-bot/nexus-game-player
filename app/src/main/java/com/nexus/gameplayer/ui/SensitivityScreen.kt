@@ -6,6 +6,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bolt
@@ -16,9 +17,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nexus.gameplayer.service.OverlayPrefs
@@ -57,103 +59,104 @@ fun SensitivityScreen() {
             }
             Spacer(Modifier.width(12.dp))
             Column {
-                Text("SENSITIVITY ENGINE", color = glass.textPrimary, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold)
-                Text("Bind trigger keys inside game via Floating Sensitivity icon", color = glass.textSecondary, fontSize = 11.sp)
+                Text("SENSITIVITY PRO", color = glass.textPrimary, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold)
+                Text("Type numbers directly or slide • Bind keys in Floating Sensitivity", color = glass.textSecondary, fontSize = 11.sp)
             }
         }
 
         Spacer(Modifier.height(14.dp))
 
-        // 1. Ultra Smooth Mouse
         GlassCard(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.Bolt, null, tint = glass.accent, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("ULTRA SMOOTH MOUSE (0 - 100)", color = glass.accent, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                    Text("ULTRA SMOOTH MOUSE (0 - 200)", color = glass.accent, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
                 }
-                Spacer(Modifier.height(10.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Smoothness & Speed Boost", color = glass.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                    Text("$smooth / 100", color = glass.accent, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+                Spacer(Modifier.height(8.dp))
+                EditableSensSlider("Smoothness & Speed", smooth, 0, 200) {
+                    smooth = it; OverlayPrefs.setSmoothSens(ctx, it)
                 }
-                Slider(
-                    value = smooth.toFloat(),
-                    onValueChange = { smooth = it.roundToInt(); OverlayPrefs.setSmoothSens(ctx, smooth) },
-                    valueRange = 0f..100f,
-                    colors = SliderDefaults.colors(thumbColor = glass.accent, activeTrackColor = glass.accent)
-                )
             }
         }
 
         Spacer(Modifier.height(14.dp))
 
-        // 2. Auto Headshot
         GlassCard(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.GpsFixed, null, tint = glass.accent, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("AUTO HEADSHOT", color = glass.accent, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                        Text("AUTO HEADSHOT (AIM LOCK ONLY)", color = glass.accent, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
                     }
                     Text("Key: $hsKey", color = glass.textSecondary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 }
-                Spacer(Modifier.height(10.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Drag Speed", color = glass.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                    Text(if (hsSpeed == 0) "OFF" else "$hsSpeed / 500", color = glass.accent, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+                Spacer(Modifier.height(8.dp))
+                EditableSensSlider("Drag Speed (0-500)", hsSpeed, 0, 500) {
+                    hsSpeed = it; OverlayPrefs.setHsSpeed(ctx, it)
                 }
-                Slider(
-                    value = hsSpeed.toFloat(),
-                    onValueChange = { hsSpeed = it.roundToInt(); OverlayPrefs.setHsSpeed(ctx, hsSpeed) },
-                    valueRange = 0f..500f,
-                    colors = SliderDefaults.colors(thumbColor = glass.accent, activeTrackColor = glass.accent)
-                )
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Drag Limit (Height)", color = glass.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                    Text(if (hsLimit == 0) "OFF" else "$hsLimit / 500", color = glass.accent, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+                EditableSensSlider("Drag Limit (0 = Unlimited Long Press)", hsLimit, 0, 500) {
+                    hsLimit = it; OverlayPrefs.setHsLimit(ctx, it)
                 }
-                Slider(
-                    value = hsLimit.toFloat(),
-                    onValueChange = { hsLimit = it.roundToInt(); OverlayPrefs.setHsLimit(ctx, hsLimit) },
-                    valueRange = 0f..500f,
-                    colors = SliderDefaults.colors(thumbColor = glass.accent, activeTrackColor = glass.accent)
-                )
             }
         }
 
         Spacer(Modifier.height(14.dp))
 
-        // 3. Recoil Control (-100..+100)
         GlassCard(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text("RECOIL CONTROL (-100 TO +100)", color = glass.accent, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
                     Text("Key: $recKey", color = glass.textSecondary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 }
-                Spacer(Modifier.height(10.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Auto Drag Strength", color = glass.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                    Text(
-                        when {
-                            recoil == 0 -> "0 (OFF)"
-                            recoil > 0 -> "+$recoil (UP)"
-                            else -> "$recoil (DOWN)"
-                        },
-                        color = glass.accent, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold
-                    )
+                Spacer(Modifier.height(8.dp))
+                EditableSensSlider("Auto Drag (- Down / + Up)", recoil, -100, 100) {
+                    recoil = it; OverlayPrefs.setRecoilStrength(ctx, it)
                 }
-                Slider(
-                    value = recoil.toFloat(),
-                    onValueChange = { recoil = it.roundToInt(); OverlayPrefs.setRecoilStrength(ctx, recoil) },
-                    valueRange = -100f..100f,
-                    colors = SliderDefaults.colors(thumbColor = glass.accent, activeTrackColor = glass.accent)
-                )
-                TextButton(onClick = { recoil = 0; OverlayPrefs.setRecoilStrength(ctx, 0); Toast.makeText(ctx, "Recoil set to 0 (OFF)", Toast.LENGTH_SHORT).show() }) {
+                TextButton(onClick = { recoil = 0; OverlayPrefs.setRecoilStrength(ctx, 0); Toast.makeText(ctx, "Recoil OFF (0)", Toast.LENGTH_SHORT).show() }) {
                     Text("RESET RECOIL TO 0 (OFF)", color = glass.accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }
     }
+}
+
+@Composable
+private fun EditableSensSlider(label: String, value: Int, min: Int, max: Int, onChange: (Int) -> Unit) {
+    val glass = LocalNexusGlass.current
+    var text by remember(value) { mutableStateOf(value.toString()) }
+
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(label, color = glass.textPrimary, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f).padding(end = 8.dp))
+        OutlinedTextField(
+            value = text,
+            onValueChange = { raw ->
+                text = raw
+                val parsed = raw.trim().toIntOrNull()
+                if (parsed != null) onChange(parsed.coerceIn(min, max))
+            },
+            singleLine = true,
+            textStyle = LocalTextStyle.current.copy(textAlign = TextAlign.Center, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp, color = glass.textPrimary),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            shape = RoundedCornerShape(14.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = glass.accent,
+                unfocusedBorderColor = glass.glassBorder,
+                focusedContainerColor = glass.chipBg,
+                unfocusedContainerColor = glass.chipBg
+            ),
+            modifier = Modifier.width(84.dp)
+        )
+    }
+    Slider(
+        value = value.toFloat().coerceIn(min.toFloat(), max.toFloat()),
+        onValueChange = {
+            val v = it.roundToInt().coerceIn(min, max)
+            text = v.toString()
+            onChange(v)
+        },
+        valueRange = min.toFloat()..max.toFloat(),
+        colors = SliderDefaults.colors(thumbColor = glass.accent, activeTrackColor = glass.accent)
+    )
 }
