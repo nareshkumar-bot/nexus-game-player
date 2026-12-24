@@ -161,6 +161,11 @@ object InputInjector {
     }
 
     fun setDisplayId(displayId: Int) = send("S $displayId")
+    fun cleanRam(nexusPkg: String, gamePkg: String) = send("CLEAN $nexusPkg ${if (gamePkg.isBlank()) "none" else gamePkg}")
+    fun setDnd(enabled: Boolean) = send("DND ${if (enabled) 1 else 0}")
+    fun setGamePerf(gamePkg: String, fps: Int, mode: String) {
+        if (gamePkg.isNotBlank()) send("FPS $gamePkg $fps $mode")
+    }
 
     fun down(pointerId: Int, x: Float, y: Float) {
         onTouchVisual?.invoke(0, pointerId, x, y)

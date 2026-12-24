@@ -62,6 +62,16 @@ object OverlayPrefs {
     fun setRecoilKey(ctx: Context, k: String) = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putString("recoil_key", k).apply()
     fun getRecoilStrength(ctx: Context) = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getInt("recoil_strength", 0).coerceIn(-100, 100)
     fun setRecoilStrength(ctx: Context, v: Int) = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putInt("recoil_strength", v.coerceIn(-100, 100)).apply()
+    fun isDndEnabled(ctx: Context) = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getBoolean("dnd_game_only", false)
+    fun setDndEnabled(ctx: Context, on: Boolean) = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putBoolean("dnd_game_only", on).apply()
+    fun getLockDim(ctx: Context) = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getInt("touch_lock_dim", 5).coerceIn(1, 80)
+    fun setLockDim(ctx: Context, v: Int) = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putInt("touch_lock_dim", v.coerceIn(1, 80)).apply()
+    fun getLockFps(ctx: Context) = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getInt("touch_lock_fps", 20).coerceIn(0, 60)
+    fun setLockFps(ctx: Context, v: Int) = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putInt("touch_lock_fps", v.coerceIn(0, 60)).apply()
+    fun getBatteryFps(ctx: Context) = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getInt("battery_fps", 30).coerceIn(0, 60)
+    fun setBatteryFps(ctx: Context, v: Int) = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putInt("battery_fps", v.coerceIn(0, 60)).apply()
+    fun getBatteryDim(ctx: Context) = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getInt("battery_dim", 20).coerceIn(0, 75)
+    fun setBatteryDim(ctx: Context, v: Int) = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putInt("battery_dim", v.coerceIn(0, 75)).apply()
 
     fun saveNodes(ctx: Context, pkg: String, nodes: List<KeyNode>) {
         val arr = JSONArray()

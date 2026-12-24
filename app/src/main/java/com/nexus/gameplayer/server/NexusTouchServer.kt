@@ -161,6 +161,11 @@ object NexusTouchServer {
     private fun processLine(line: String) {
         val p = line.trim().split(" ")
         if (p.size < 2) return
+        when (p[0]) {
+            "CLEAN" -> { if (p.size >= 3) handleCleanRam(p[1], p[2]); return }
+            "DND" -> { handleDnd(p[1] == "1"); return }
+            "FPS" -> { if (p.size >= 4) handleGameFps(p[1], p[2].toIntOrNull() ?: 0, p[3]); return }
+        }
         val id = p[1].toIntOrNull() ?: return
         when (p[0]) {
             "D" -> if (p.size >= 4) handleDown(id, p[2].toFloat(), p[3].toFloat())
@@ -244,5 +249,97 @@ object NexusTouchServer {
         val ev = MotionEvent.obtain(downTime, eventTime, action, count, props, coords, 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0)
         if (targetDisplayId != 0) runCatching { setDisplayIdMethod?.invoke(ev, targetDisplayId) }
         try { injectMethod?.invoke(imInstance, ev, 0) } catch (_: Throwable) {} finally { ev.recycle() }
+    }
+
+    private fun runSh(cmd: String): String = runCatching {
+        val proc = ProcessBuilder("/system/bin/sh", "-c", cmd).redirectErrorStream(true).start()
+        val out = BufferedReader(InputStreamReader(proc.inputStream)).readText()
+        proc.waitFor()
+        out
+    }.getOrDefault("")
+
+    private fun handleCleanRam(nexusPkg: String, gamePkg: String) {
+        pool.execute {
+            runCatching {
+                val pkgs = runSh("pm list packages -3 2>/dev/null")
+                    .lineSequence()
+                    .map { it.removePrefix("package:").trim() }
+                    .filter { pkg ->
+                        pkg.isNotEmpty() &&
+                            pkg != nexusPkg &&
+                            pkg != gamePkg &&
+                            !pkg.contains("launcher", true) &&
+                            !pkg.contains("inputmethod", true) &&
+                            !pkg.contains("keyboard", true) &&
+                            !pkg.contains("honeyboard", true) &&
+                            !pkg.contains("gboard", true) &&
+                            !pkg.startsWith("com.android.")
+                    }
+                    .toList()
+
+                val cmds = StringBuilder()
+                pkgs.forEach { pkg -> cmds.append("am force-stop "").append(pkg).append("" 2>/dev/null; ") }
+
+                // Parse Recents task IDs in pure Kotlin (works on all Android phones without awk)
+                val recents = runSh("dumpsys activity recents 2>/dev/null")
+                val idRegex = Regex("""\bid=(\d+)""")
+                var curId: String? = null
+                var curSkip = false
+                val toRemove = mutableListOf<String>()
+                recents.lineSequence().forEach { ln ->
+                    if (ln.contains("Recent #")) {
+                        if (curId != null && !curSkip) toRemove.add(curId!!)
+                        curId = idRegex.find(ln)?.groupValues?.getOrNull(1)
+                        curSkip = ln.contains("home", true) || ln.contains("launcher", true) ||
+                            ln.contains(nexusPkg) || (gamePkg.isNotEmpty() && ln.contains(gamePkg))
+                    } else if (curId != null) {
+                        if (ln.contains(nexusPkg) || (gamePkg.isNotEmpty() && ln.contains(gamePkg)) ||
+                            ln.contains("launcher", true) || ln.contains("systemui", true) ||
+                            ln.contains("type=home", true)) {
+                            curSkip = true
+                        }
+                    }
+                }
+                if (curId != null && !curSkip) toRemove.add(curId!!)
+                toRemove.distinct().forEach { tid ->
+                    cmds.append("am task remove ").append(tid).append(" 2>/dev/null || cmd activity remove-task ").append(tid).append(" 2>/dev/null; ")
+                }
+                cmds.append("am kill-all 2>/dev/null; true")
+                runSh(cmds.toString())
+            }
+        }
+    }
+
+    private fun handleDnd(enable: Boolean) {
+        pool.execute {
+            if (enable) {
+                runSh("cmd notification set_dnd alarms 2>/dev/null || cmd notification set_dnd priority 2>/dev/null")
+            } else {
+                runSh("cmd notification set_dnd off 2>/dev/null")
+            }
+        }
+    }
+
+    private fun handleGameFps(gamePkg: String, fps: Int, mode: String) {
+        if (gamePkg.isBlank() || gamePkg == "none") return
+        pool.execute {
+            val modeNum = when (mode) { "performance" -> 2; "battery" -> 3; else -> 1 }
+            val scale = when {
+                fps in 1..25 -> "0.7"
+                mode == "battery" -> "0.8"
+                else -> "1.0"
+            }
+            val cmd = if (fps > 0) {
+                "cmd game mode $mode "$gamePkg" 2>/dev/null; " +
+                    "cmd game set --mode $mode --fps $fps "$gamePkg" 2>/dev/null; " +
+                    "cmd game set --fps $fps "$gamePkg" 2>/dev/null; " +
+                    "device_config put game_overlay "$gamePkg" mode=$modeNum,fps=$fps,downscaleFactor=$scale 2>/dev/null; true"
+            } else {
+                "cmd game mode $mode "$gamePkg" 2>/dev/null; " +
+                    "cmd game set --mode $mode --fps 0 "$gamePkg" 2>/dev/null; " +
+                    "device_config delete game_overlay "$gamePkg" 2>/dev/null; true"
+            }
+            runSh(cmd)
+        }
     }
 }

@@ -345,7 +345,7 @@ class FloatingOverlayService : Service() {
         val reqName = intent?.getStringExtra("GAME_NAME")
         if (!reqPkg.isNullOrBlank() && !reqName.isNullOrBlank()) { activateForGame(reqName, reqPkg); if (intent.getBooleanExtra("SHOW_LAUNCH_ANIM", false)) showLaunchAnimation(reqName) }
         handler.removeCallbacks(watchRunnable); handler.postDelayed(watchRunnable, 1000L)
-        handler.removeCallbacks(joyLoop); handler.postDelayed(joyLoop, 130L)
+        handler.removeCallbacks(joyLoop); handler.removeCallbacks(perfCleanerRunnable); handler.postDelayed(joyLoop, 130L)
         return START_STICKY
     }
 
@@ -567,6 +567,7 @@ class FloatingOverlayService : Service() {
     }
 
     private fun activateForGame(name: String, pkg: String) {
+        handler.postDelayed({ applyGameSessionModes(pkg) }, 250L)
         hideAllOverlays(killRemote = false)
         gameName = name; gamePkg = pkg; isOverlayVisible = true; isViewLocked = false; isFiring = false; stopAimLoop()
         ActiveGameState.currentPkg = gamePkg; ActiveGameState.cachedNodes = OverlayPrefs.loadNodes(this, gamePkg); ActiveGameState.isRunning = true
@@ -853,6 +854,7 @@ class FloatingOverlayService : Service() {
     }
 
     private fun hideAllOverlays(killRemote: Boolean = true) {
+        cleanupGameSessionModes()
         isOverlayVisible = false; isViewLocked = false; isFiring = false; stopAimLoop(); heldKeys.clear()
         ActiveGameState.isRunning = false; NexusAdbManager.getInstance(this).stopKeyListener(killRemote)
         listOf(edgeTab, sidebarView, popupView, editorOverlay, crosshairView, cursorView, cursorHider, lockBadge, fpsView, timerView, lockView, keymapHudView, touchOverlayView).forEach { it?.let { v -> runCatching { wm.removeView(v) } } }
@@ -957,7 +959,10 @@ class FloatingOverlayService : Service() {
             "Settings" -> openBasicSettings()
             "Touch Lock" -> showTouchLock()
             "RAM Boost" -> runRamBoost(silent = false)
-            "DND Mode" -> startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            "DND Mode" -> toggleGameDnd()
+            "MODE:Battery Saver" -> setPowerMode("Battery Saver")
+            "MODE:Balanced" -> setPowerMode("Balanced")
+            "MODE:Performance" -> setPowerMode("Performance")
             "Exit Overlay" -> hideAllOverlays()
             else -> Toast.makeText(this, "$action Enabled", Toast.LENGTH_SHORT).show()
         }
@@ -991,11 +996,140 @@ class FloatingOverlayService : Service() {
 
     private fun showTouchLock() {
         if (lockView != null) return
-        val v = TextView(this).apply {
-            text = "TOUCH LOCKED\n(Double Tap to Unlock)"; gravity = Gravity.CENTER; setTextColor(Color.WHITE); setBackgroundColor(Color.parseColor("#B3000000"))
-            var lastTap = 0L; setOnClickListener { val now = System.currentTimeMillis(); if (now - lastTap < 400) { runCatching { wm.removeView(lockView) }; lockView = null; keymapHudView = null; touchOverlayView = null }; lastTap = now }
+        val isFire = OverlayPrefs.isFireMode(this)
+        val dimPct = OverlayPrefs.getLockDim(this)
+        val lockFps = OverlayPrefs.getLockFps(this)
+
+        // Apply real game FPS reduction immediately while Touch Lock is active
+        if (lockFps > 0 && gamePkg.isNotBlank()) {
+            InputInjector.setGamePerf(gamePkg, lockFps, "battery")
         }
-        lockView = v; safeAddView(v, WindowManager.LayoutParams(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, 0, PixelFormat.TRANSLUCENT))
+
+        val root = FrameLayout(this)
+        fun bgAlpha(dim: Int): Int = ((100 - dim).coerceIn(25, 96) * 2.45f).toInt().coerceIn(90, 240)
+        root.setBackgroundColor(Color.argb(bgAlpha(dimPct), 0, 0, 0))
+
+        val infoTv = TextView(this).apply {
+            text = "🔒 TOUCH LOCKED\nBrightness: ${dimPct}%  •  FPS Limit: ${if (lockFps > 0) "${lockFps} FPS" else "OFF"}\n\n(Double Tap anywhere to Unlock)"
+            gravity = Gravity.CENTER
+            setTextColor(Color.parseColor("#CCFFFFFF"))
+            textSize = 14f
+        }
+        root.addView(infoTv, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+
+        val lp = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            screenBrightness = (dimPct / 100f).coerceIn(0.01f, 0.80f)
+        }
+
+        val cfgBtn = TextView(this).apply {
+            text = "⚙ Lock Settings"
+            setTextColor(Color.WHITE); textSize = 12f; setTypeface(null, Typeface.BOLD)
+            setPadding(28, 14, 28, 14)
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor(if (isFire) "#CC5C1B06" else "#CC0D3856"))
+                setStroke(2, Color.parseColor(if (isFire) "#FF8C2B" else "#20E3FF"))
+                cornerRadius = 30f
+            }
+        }
+
+        // Inline Live Settings Card inside Touch Lock
+        val settingsCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(32, 24, 32, 24)
+            visibility = View.GONE
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor(if (isFire) "#F2331004" else "#F2071E30"))
+                setStroke(3, Color.parseColor(if (isFire) "#FF8C2B" else "#20E3FF"))
+                cornerRadius = 36f
+            }
+        }
+        settingsCard.addView(TextView(this).apply {
+            text = "TOUCH LOCK BATTERY SETTINGS"; setTextColor(Color.parseColor(if (isFire) "#FF8C2B" else "#20E3FF"))
+            textSize = 13.5f; setTypeface(null, Typeface.BOLD); setPadding(0, 0, 0, 12)
+        })
+        val dimLbl = TextView(this).apply { text = "Auto-Dim Brightness: ${dimPct}%"; setTextColor(Color.WHITE); textSize = 12.5f }
+        settingsCard.addView(dimLbl)
+        settingsCard.addView(SeekBar(this).apply {
+            max = 59
+            progress = (dimPct - 1).coerceIn(0, 59)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(s: SeekBar?, p: Int, f: Boolean) {
+                    val v = p + 1
+                    OverlayPrefs.setLockDim(this@FloatingOverlayService, v)
+                    dimLbl.text = "Auto-Dim Brightness: ${v}%"
+                    lp.screenBrightness = (v / 100f).coerceIn(0.01f, 0.80f)
+                    root.setBackgroundColor(Color.argb(bgAlpha(v), 0, 0, 0))
+                    val curFps = OverlayPrefs.getLockFps(this@FloatingOverlayService)
+                    infoTv.text = "🔒 TOUCH LOCKED\nBrightness: ${v}%  •  FPS Limit: ${if (curFps > 0) "${curFps} FPS" else "OFF"}\n\n(Double Tap anywhere to Unlock)"
+                    runCatching { wm.updateViewLayout(root, lp) }
+                }
+                override fun onStartTrackingTouch(s: SeekBar?) {}
+                override fun onStopTrackingTouch(s: SeekBar?) {}
+            })
+        })
+        settingsCard.addView(TextView(this).apply { text = "Real Game FPS Limit"; setTextColor(Color.WHITE); textSize = 12.5f; setPadding(0, 12, 0, 6) })
+        val fpsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val fpsBtns = mutableListOf<Pair<TextView, Int>>()
+        fun styleFps(sel: Int) {
+            fpsBtns.forEach { (b, v) ->
+                b.background = GradientDrawable().apply {
+                    setColor(Color.parseColor(if (v == sel) (if (isFire) "#FF4D00" else "#1A78FF") else "#44334155"))
+                    cornerRadius = 18f
+                }
+            }
+        }
+        listOf("OFF" to 0, "15 FPS" to 15, "20 FPS" to 20, "30 FPS" to 30).forEach { (t, v) ->
+            val b = TextView(this).apply {
+                text = t; setTextColor(Color.WHITE); textSize = 11f; setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER; setPadding(8, 12, 8, 12)
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(4, 0, 4, 0) }
+                setOnClickListener {
+                    OverlayPrefs.setLockFps(this@FloatingOverlayService, v)
+                    styleFps(v)
+                    if (gamePkg.isNotBlank()) {
+                        if (v > 0) InputInjector.setGamePerf(gamePkg, v, "battery")
+                        else applyPowerMode(gamePkg)
+                    }
+                    val curDim = OverlayPrefs.getLockDim(this@FloatingOverlayService)
+                    infoTv.text = "🔒 TOUCH LOCKED\nBrightness: ${curDim}%  •  FPS Limit: ${if (v > 0) "${v} FPS" else "OFF"}\n\n(Double Tap anywhere to Unlock)"
+                }
+            }
+            fpsBtns.add(b to v); fpsRow.addView(b)
+        }
+        styleFps(lockFps)
+        settingsCard.addView(fpsRow)
+        settingsCard.addView(TextView(this).apply {
+            text = "HIDE SETTINGS"; setTextColor(Color.WHITE); textSize = 12f; setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER
+            setPadding(0, 14, 0, 14)
+            background = GradientDrawable().apply { setColor(Color.parseColor(if (isFire) "#FF4D00" else "#1A78FF")); cornerRadius = 20f }
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = 14 }
+            setOnClickListener { settingsCard.visibility = View.GONE }
+        })
+
+        cfgBtn.setOnClickListener {
+            settingsCard.visibility = if (settingsCard.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+        }
+        root.addView(cfgBtn, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = 64 })
+        root.addView(settingsCard, FrameLayout.LayoutParams(660, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+
+        var lastTap = 0L
+        root.setOnClickListener {
+            if (settingsCard.visibility == View.VISIBLE) return@setOnClickListener
+            val now = System.currentTimeMillis()
+            if (now - lastTap < 400L) {
+                runCatching { wm.removeView(lockView) }
+                lockView = null
+                applyPowerMode(gamePkg)
+                Toast.makeText(this, "Touch Unlocked • Brightness & FPS Restored", Toast.LENGTH_SHORT).show()
+            }
+            lastTap = now
+        }
+        lockView = root
+        safeAddView(root, lp)
     }
 
     private fun openCrosshairPicker() {
@@ -1249,6 +1383,7 @@ class FloatingOverlayService : Service() {
         cursorDrawSize = sz.toFloat()
         cursorView?.invalidate()
         refreshKeymapHud()
+        if (isOverlayVisible) applyPowerMode(gamePkg)
     }
 
     private fun openKeymapEditor() {
@@ -1350,6 +1485,127 @@ class FloatingOverlayService : Service() {
         }
     }
 
+    private var batteryDimView: View? = null
+    private var dndActiveSession = false
+
+    private val perfCleanerRunnable = object : Runnable {
+        override fun run() {
+            if (isOverlayVisible && OverlayPrefs.getPerfMode(this@FloatingOverlayService) == "Performance") {
+                runRamBoost(silent = true)
+                handler.postDelayed(this, 10_000L)
+            }
+        }
+    }
+
+    private fun applyGameSessionModes(pkg: String) {
+        if (pkg.isBlank()) return
+        if (OverlayPrefs.isDndEnabled(this)) {
+            applyDndState(true)
+        }
+        applyPowerMode(pkg)
+    }
+
+    private fun cleanupGameSessionModes() {
+        handler.removeCallbacks(perfCleanerRunnable)
+        removeBatteryDimOverlay()
+        if (dndActiveSession) applyDndState(false)
+        if (gamePkg.isNotBlank()) InputInjector.setGamePerf(gamePkg, 0, "standard")
+    }
+
+    private fun toggleGameDnd() {
+        val next = !OverlayPrefs.isDndEnabled(this)
+        OverlayPrefs.setDndEnabled(this, next)
+        applyDndState(next)
+        Toast.makeText(
+            this,
+            if (next) "🔕 Game-Only DND ON (Notifications muted in game)" else "🔔 Game DND OFF",
+            Toast.LENGTH_SHORT
+        ).show()
+    }
+
+    private fun applyDndState(enable: Boolean) {
+        dndActiveSession = enable
+        InputInjector.setDnd(enable)
+        runCatching {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            if (nm.isNotificationPolicyAccessGranted) {
+                nm.setInterruptionFilter(
+                    if (enable) NotificationManager.INTERRUPTION_FILTER_ALARMS
+                    else NotificationManager.INTERRUPTION_FILTER_ALL
+                )
+            }
+        }
+    }
+
+    private fun setPowerMode(mode: String) {
+        OverlayPrefs.setPerfMode(this, mode)
+        applyPowerMode(gamePkg)
+        val msg = when (mode) {
+            "Performance" -> "⚡ Performance Mode ON (10s Auto RAM Clean + Max FPS)"
+            "Battery Saver" -> "🔋 Battery Saver ON (${OverlayPrefs.getBatteryFps(this)} FPS + Dim)"
+            else -> "⚖ Balanced Mode ON"
+        }
+        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+    }
+
+    private fun applyPowerMode(pkg: String) {
+        handler.removeCallbacks(perfCleanerRunnable)
+        val mode = OverlayPrefs.getPerfMode(this)
+        when (mode) {
+            "Performance" -> {
+                removeBatteryDimOverlay()
+                if (pkg.isNotBlank()) InputInjector.setGamePerf(pkg, 0, "performance")
+                runRamBoost(silent = true)
+                handler.postDelayed(perfCleanerRunnable, 10_000L)
+            }
+            "Battery Saver" -> {
+                val capFps = OverlayPrefs.getBatteryFps(this)
+                if (pkg.isNotBlank()) InputInjector.setGamePerf(pkg, capFps, "battery")
+                updateBatteryDimOverlay(OverlayPrefs.getBatteryDim(this))
+                runRamBoost(silent = true)
+            }
+            else -> {
+                removeBatteryDimOverlay()
+                if (pkg.isNotBlank()) InputInjector.setGamePerf(pkg, 0, "standard")
+            }
+        }
+    }
+
+    private fun updateBatteryDimOverlay(dimPct: Int) {
+        handler.post {
+            if (dimPct <= 0 || !isOverlayVisible) {
+                removeBatteryDimOverlay()
+                return@post
+            }
+            val alpha = (dimPct * 1.9f).toInt().coerceIn(0, 145)
+            val bright = ((100 - dimPct) / 100f).coerceIn(0.15f, 0.85f)
+            val lp = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                PixelFormat.TRANSLUCENT
+            ).apply { screenBrightness = bright }
+            val existing = batteryDimView
+            if (existing != null) {
+                existing.setBackgroundColor(Color.argb(alpha, 0, 0, 0))
+                runCatching { wm.updateViewLayout(existing, lp) }
+            } else {
+                val v = View(this).apply { setBackgroundColor(Color.argb(alpha, 0, 0, 0)) }
+                batteryDimView = v
+                safeAddView(v, lp)
+                bringCursorToTop()
+            }
+        }
+    }
+
+    private fun removeBatteryDimOverlay() {
+        handler.post {
+            batteryDimView?.let { runCatching { wm.removeView(it) } }
+            batteryDimView = null
+        }
+    }
+
     private fun runRamBoost(silent: Boolean = false) {
         if (ramBoosting) return
         ramBoosting = true
@@ -1357,6 +1613,11 @@ class FloatingOverlayService : Service() {
             try {
                 val am = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
                 val before = ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }.availMem
+
+                // 1. Real ADB/Root Shell Force-Stop + Recents Clear (except Nexus & active Game!)
+                InputInjector.cleanRam(packageName, gamePkg)
+
+                // 2. Local fallback kill for non-protected background processes
                 am.runningAppProcesses?.forEach { proc ->
                     proc.pkgList?.forEach { pkg ->
                         if (pkg != packageName && pkg != gamePkg && !pkg.startsWith("com.android.") && !pkg.startsWith("com.samsung.")) {
@@ -1365,28 +1626,34 @@ class FloatingOverlayService : Service() {
                     }
                 }
                 Runtime.getRuntime().gc()
-                Thread.sleep(350L)
+                Thread.sleep(550L)
                 val after = ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }.availMem
                 val diffMb = ((after - before) / (1024 * 1024)).coerceAtLeast(0L)
                 if (!silent) {
                     handler.post {
                         runCatching {
-                            val msg = if (diffMb > 0) "🚀 RAM BOOSTED • +${diffMb} MB FREED" else "🚀 RAM OPTIMIZED • SYSTEM CLEAN"
+                            val isFire = OverlayPrefs.isFireMode(this)
+                            val msg = if (diffMb > 0) " 🚀 RAM BOOSTED • +${diffMb} MB FREED & RECENTS CLEANED" else " 🚀 BACKGROUND & RECENTS APPS CLOSED"
                             val banner = TextView(this).apply {
-                                text = msg; setTextColor(Color.WHITE); textSize = 13f; setPadding(36, 22, 36, 22)
-                                background = GradientDrawable().apply { setColor(Color.parseColor("#E60F172A")); setStroke(3, Color.parseColor("#22C55E")); cornerRadius = 32f }
-                                alpha = 0f; scaleX = 0.8f; scaleY = 0.8f
+                                text = msg; setTextColor(Color.WHITE); textSize = 12.5f; setTypeface(null, Typeface.BOLD); setPadding(36, 20, 36, 20)
+                                background = GradientDrawable().apply {
+                                    setColor(Color.parseColor(if (isFire) "#EB331004" else "#EB08253A"))
+                                    setStroke(3, Color.parseColor(if (isFire) "#FF8C2B" else "#18E6B3"))
+                                    cornerRadius = 32f
+                                }
+                                alpha = 0f; scaleX = 0.85f; scaleY = 0.85f
                             }
                             val bp = WindowManager.LayoutParams(
                                 WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
                                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE, PixelFormat.TRANSLUCENT
+                                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+                                PixelFormat.TRANSLUCENT
                             ).apply { gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; y = 90 }
                             safeAddView(banner, bp)
-                            banner.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(250).withEndAction {
+                            banner.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(220).withEndAction {
                                 handler.postDelayed({
-                                    banner.animate().alpha(0f).setDuration(300).withEndAction { runCatching { wm.removeView(banner) } }.start()
-                                }, 1400L)
+                                    banner.animate().alpha(0f).setDuration(280).withEndAction { runCatching { wm.removeView(banner) } }.start()
+                                }, 1500L)
                             }.start()
                         }
                     }
