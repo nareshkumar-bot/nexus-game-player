@@ -140,8 +140,8 @@ fun WaterBubbleBackground(modifier: Modifier = Modifier) {
                 val tipX = baseX + wave * 16.dp.toPx()
                 val path = Path().apply {
                     moveTo(baseX - flameW, h + 10f)
-                    quadraticTo(baseX - flameW * 0.4f, h - flameH * 0.55f, tipX, h - flameH)
-                    quadraticTo(baseX + flameW * 0.4f, h - flameH * 0.55f, baseX + flameW, h + 10f)
+                    quadraticBezierTo(baseX - flameW * 0.4f, h - flameH * 0.55f, tipX, h - flameH)
+                    quadraticBezierTo(baseX + flameW * 0.4f, h - flameH * 0.55f, baseX + flameW, h + 10f)
                     close()
                 }
                 drawPath(
