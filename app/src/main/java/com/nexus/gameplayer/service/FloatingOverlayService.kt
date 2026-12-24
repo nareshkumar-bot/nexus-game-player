@@ -175,116 +175,80 @@ class FloatingOverlayService : Service() {
 
             val vNode = ActiveGameState.cachedNodes.firstOrNull { it.kind == "VIEW" }
             if (vNode != null) {
-                val moveQueue = ArrayList<Pair<Float, Float>>(6)
-                var doIdleReanchor = false
-                var reanchorCx = 0f; var reanchorCy = 0f
-                var reanchorOldX = 0f; var reanchorOldY = 0f
+                var sendMove = false
+                var sendX = 0f
+                var sendY = 0f
 
                 synchronized(aimLockObj) {
-                    val nowMs = System.currentTimeMillis()
                     val rdx = rawAccX; val rdy = rawAccY
                     rawAccX = 0f; rawAccY = 0f
-                    if (rdx != 0f || rdy != 0f) lastAimInputMs = nowMs
 
                     val cx = vNode.x + 67f; val cy = vNode.y + 67f
                     if (!viewDown) {
                         viewCurX = cx; viewCurY = cy; targetViewX = cx; targetViewY = cy; viewDown = true
                         lastSentViewFx = cx; lastSentViewFy = cy
-                        lastAimInputMs = nowMs
                         InputInjector.down(1, cx, cy)
                     }
 
-                    // Safe Idle-Only Re-Anchor: NEVER resets during drag/fire/headshot (so Fire & WASD never stick!)
-                    if (rdx == 0f && rdy == 0f && !isFiring && !hsActive && !recoilActive &&
-                        (nowMs - lastAimInputMs) > 250L &&
-                        (abs(viewCurX - cx) > 650f || abs(viewCurY - cy) > 450f)
+                    // 1. Real-Time Calibrated 0-500 1:1 Linear Mouse (NO auto-reset, unlimited past boundaries)
+                    if (rdx != 0f || rdy != 0f) {
+                        val scaleX = (vNode.sensX.coerceIn(0, 500) / 100f) * 0.55f * cachedDpiScale
+                        val scaleY = (vNode.sensY.coerceIn(0, 500) / 100f) * 0.55f * cachedDpiScale
+                        targetViewX += rdx * scaleX
+                        targetViewY += rdy * scaleY
+                    }
+
+                    // 2. Auto Headshot Continuous Drag (0-lag direct apply, never blocks aim/fire)
+                    if (hsActive && cachedHsSpeed > 0) {
+                        val baseSpd = cachedHsSpeed * 6.5f * cachedDpiScale
+                        var hsStep = baseSpd * dtSec
+                        if (cachedHsLimit > 0) {
+                            val limitPx = cachedHsLimit * 3.5f * cachedDpiScale
+                            val rem = limitPx - hsDraggedPx
+                            hsStep = if (rem > 0.2f) hsStep.coerceAtMost(rem) else 0f
+                        }
+                        if (hsStep > 0f) {
+                            viewCurY -= hsStep
+                            targetViewY -= hsStep
+                            hsDraggedPx += hsStep
+                        }
+                    }
+
+                    // 3. Recoil Control (-100 Down to +100 Up, direct continuous apply)
+                    if (recoilActive && cachedRecoilVal != 0) {
+                        val rv = cachedRecoilVal
+                        val mag = abs(rv).toFloat()
+                        val step = (6.0f * mag + 0.07f * mag * mag) * cachedDpiScale * dtSec
+                        if (rv > 0) { viewCurY -= step; targetViewY -= step }
+                        else { viewCurY += step; targetViewY += step }
+                    }
+
+                    // 4. Pure Smoothness Interpolation (0 = Raw 1:1, 1-200 = Silky Smooth — never alters sensitivity!)
+                    val smoothLvl = cachedSmoothSens.coerceIn(0, 200)
+                    val remX = targetViewX - viewCurX
+                    val remY = targetViewY - viewCurY
+                    val remDist = kotlin.math.hypot(remX.toDouble(), remY.toDouble()).toFloat()
+                    if (remDist > 0.02f) {
+                        if (smoothLvl == 0 || remDist < 0.15f) {
+                            viewCurX = targetViewX; viewCurY = targetViewY
+                        } else {
+                            val cutoff = (195f - smoothLvl * 0.60f).coerceIn(70f, 195f)
+                            val blend = (1.0 - kotlin.math.exp((-dtSec * cutoff).toDouble())).toFloat().coerceIn(0.40f, 0.98f)
+                            viewCurX += remX * blend
+                            viewCurY += remY * blend
+                        }
+                    }
+
+                    // Single clean VSync move -> zero socket queue delay for Fire & WASD!
+                    if (lastSentViewFx.isNaN() || lastSentViewFy.isNaN() ||
+                        abs(viewCurX - lastSentViewFx) >= 0.10f || abs(viewCurY - lastSentViewFy) >= 0.10f
                     ) {
-                        reanchorOldX = viewCurX; reanchorOldY = viewCurY
-                        reanchorCx = cx; reanchorCy = cy
-                        viewCurX = cx; viewCurY = cy
-                        targetViewX = cx; targetViewY = cy
-                        lastSentViewFx = cx; lastSentViewFy = cy
-                        doIdleReanchor = true
-                    } else {
-                        val prevX = viewCurX; val prevY = viewCurY
-
-                        // 1. Pure Constant 1:1 Linear Sensitivity
-                        val smoothLvl = cachedSmoothSens.coerceIn(0, 200)
-                        if (rdx != 0f || rdy != 0f) {
-                            val sensBoost = (0.50f + (smoothLvl / 100f) * 1.25f) * cachedDpiScale
-                            val nodeMultX = (vNode.sensX.coerceAtLeast(0)) / 150f
-                            val nodeMultY = (vNode.sensY.coerceAtLeast(0)) / 150f
-                            targetViewX += rdx * nodeMultX * sensBoost
-                            targetViewY += rdy * nodeMultY * sensBoost
-                        }
-
-                        // 2. Auto Headshot Continuous Drag (0-lag direct apply)
-                        if (hsActive && cachedHsSpeed > 0) {
-                            val baseSpd = cachedHsSpeed * 6.5f * cachedDpiScale
-                            var hsStep = baseSpd * dtSec
-                            if (cachedHsLimit > 0) {
-                                val limitPx = cachedHsLimit * 3.5f * cachedDpiScale
-                                val rem = limitPx - hsDraggedPx
-                                hsStep = if (rem > 0.2f) hsStep.coerceAtMost(rem) else 0f
-                            }
-                            if (hsStep > 0f) {
-                                viewCurY -= hsStep
-                                targetViewY -= hsStep
-                                hsDraggedPx += hsStep
-                            }
-                        }
-
-                        // 3. Recoil Control (-100 Down to +100 Up)
-                        if (recoilActive && cachedRecoilVal != 0) {
-                            val rv = cachedRecoilVal
-                            val mag = abs(rv).toFloat()
-                            val step = (6.0f * mag + 0.07f * mag * mag) * cachedDpiScale * dtSec
-                            if (rv > 0) { viewCurY -= step; targetViewY -= step }
-                            else { viewCurY += step; targetViewY += step }
-                        }
-
-                        // 4. Zero-Backlog Constant Smoothing (clears residual tail immediately on pause)
-                        val remX = targetViewX - viewCurX
-                        val remY = targetViewY - viewCurY
-                        val remDist = kotlin.math.hypot(remX.toDouble(), remY.toDouble()).toFloat()
-                        if (remDist > 0.03f) {
-                            if (smoothLvl == 0 || remDist < 0.18f || (rdx == 0f && rdy == 0f && (nowMs - lastAimInputMs) > 45L)) {
-                                viewCurX = targetViewX; viewCurY = targetViewY
-                            } else {
-                                val cutoff = (175f - smoothLvl * 0.42f).coerceIn(75f, 175f)
-                                val blend = (1.0 - kotlin.math.exp((-dtSec * cutoff).toDouble())).toFloat().coerceIn(0.42f, 0.96f)
-                                viewCurX += remX * blend
-                                viewCurY += remY * blend
-                            }
-                        }
-
-                        // 5. Anti-Acceleration Micro-Step Splitter (prevents game from triggering high-sens acceleration on fast flicks!)
-                        val startX = if (lastSentViewFx.isNaN()) prevX else lastSentViewFx
-                        val startY = if (lastSentViewFy.isNaN()) prevY else lastSentViewFy
-                        val jumpX = viewCurX - startX
-                        val jumpY = viewCurY - startY
-                        val jumpDist = kotlin.math.hypot(jumpX.toDouble(), jumpY.toDouble()).toFloat()
-                        if (jumpDist >= 0.12f) {
-                            val maxMicroPx = 15f * cachedDpiScale
-                            val steps = kotlin.math.ceil((jumpDist / maxMicroPx).toDouble()).toInt().coerceIn(1, 6)
-                            for (s in 1..steps) {
-                                val frac = s.toFloat() / steps.toFloat()
-                                moveQueue.add((startX + jumpX * frac) to (startY + jumpY * frac))
-                            }
-                            lastSentViewFx = viewCurX
-                            lastSentViewFy = viewCurY
-                        }
+                        lastSentViewFx = viewCurX; lastSentViewFy = viewCurY
+                        sendMove = true; sendX = viewCurX; sendY = viewCurY
                     }
                 }
 
-                if (doIdleReanchor) {
-                    InputInjector.up(1, reanchorOldX, reanchorOldY)
-                    InputInjector.down(1, reanchorCx, reanchorCy)
-                } else {
-                    for (pt in moveQueue) {
-                        InputInjector.move(1, pt.first, pt.second)
-                    }
-                }
+                if (sendMove) InputInjector.move(1, sendX, sendY)
             }
             Choreographer.getInstance().postFrameCallback(this)
         }

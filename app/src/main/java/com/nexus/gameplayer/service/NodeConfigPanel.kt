@@ -207,8 +207,8 @@ object NodeConfigPanel {
                 addDivider()
                 addChipGrid(listOf("Center", "Customized", "Last-Hidden"), 3, node.mousePosMode) { node.mousePosMode = it }
                 addSwitchRow("FreeFire Prevent View Freezing", node.preventFreeze) { node.preventFreeze = it }
-                addStepperSlider("Horizontal Sensitivity", 0, 2000, 1, node.sensX) { node.sensX = it }
-                addStepperSlider("Vertical Sensitivity", 0, 2000, 1, node.sensY) { node.sensY = it }
+                addStepperSlider("Horizontal Sensitivity", 0, 500, 1, node.sensX) { node.sensX = it }
+                addStepperSlider("Vertical Sensitivity", 0, 500, 1, node.sensY) { node.sensY = it }
             }
             "SWIPE" -> {
                 addDivider()
