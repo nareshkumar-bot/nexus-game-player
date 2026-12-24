@@ -50,6 +50,18 @@ object OverlayPrefs {
     fun setEdge(ctx: Context, edge: String) = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putString("edge_pos", edge).apply()
     fun getRecoil(ctx: Context) = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getInt("recoil_val", 0)
     fun setRecoil(ctx: Context, v: Int) = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putInt("recoil_val", v).apply()
+    fun getSmoothSens(ctx: Context) = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getInt("smooth_sens", 50).coerceIn(0, 100)
+    fun setSmoothSens(ctx: Context, v: Int) = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putInt("smooth_sens", v.coerceIn(0, 100)).apply()
+    fun getHsKey(ctx: Context) = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getString("hs_key", "Empty") ?: "Empty"
+    fun setHsKey(ctx: Context, k: String) = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putString("hs_key", k).apply()
+    fun getHsSpeed(ctx: Context) = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getInt("hs_speed", 180).coerceIn(0, 500)
+    fun setHsSpeed(ctx: Context, v: Int) = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putInt("hs_speed", v.coerceIn(0, 500)).apply()
+    fun getHsLimit(ctx: Context) = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getInt("hs_limit", 160).coerceIn(0, 500)
+    fun setHsLimit(ctx: Context, v: Int) = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putInt("hs_limit", v.coerceIn(0, 500)).apply()
+    fun getRecoilKey(ctx: Context) = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getString("recoil_key", "Empty") ?: "Empty"
+    fun setRecoilKey(ctx: Context, k: String) = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putString("recoil_key", k).apply()
+    fun getRecoilStrength(ctx: Context) = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getInt("recoil_strength", 0).coerceIn(-100, 100)
+    fun setRecoilStrength(ctx: Context, v: Int) = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putInt("recoil_strength", v.coerceIn(-100, 100)).apply()
 
     fun saveNodes(ctx: Context, pkg: String, nodes: List<KeyNode>) {
         val arr = JSONArray()

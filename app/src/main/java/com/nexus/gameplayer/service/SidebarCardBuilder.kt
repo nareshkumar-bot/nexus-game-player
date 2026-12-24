@@ -92,7 +92,7 @@ object SidebarCardBuilder {
             Triple("⊕", "Crosshair", "Crosshair"),
             Triple("60", "FPS Monitor", "FPS Monitor"),
             Triple("🚀", "RAM Boost", "RAM Boost"),
-            Triple("⏱", "Game Timer", "Game Timer"),
+            Triple("🎯", "Sensitivity", "Sensitivity"),
             Triple("💾", "Keymap Slots", "Keymap Slots"),
             Triple("⚙", "Settings", "Settings"),
             Triple("🔒", "Touch Lock", "Touch Lock"),
