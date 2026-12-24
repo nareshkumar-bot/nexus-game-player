@@ -80,11 +80,37 @@ object NodeConfigPanel {
                 if (sb.progress != cur - minVal) sb.progress = cur - minVal
                 runCatching { onChange(cur) }
             }
+            val repeatHandler = android.os.Handler(android.os.Looper.getMainLooper())
             fun stepBtn(sym: String, delta: Int) = TextView(ctx).apply {
-                text = sym; setTextColor(Color.parseColor("#20E3FF")); textSize = 15f; setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER
-                background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.parseColor("#B30F344D")); setStroke(2, Color.parseColor("#20E3FF")) }
-                layoutParams = LinearLayout.LayoutParams(52, 52)
-                setOnClickListener { applyVal(cur + delta) }
+                text = sym; setTextColor(Color.parseColor(if (OverlayPrefs.isFireMode(ctx)) "#FF8C2B" else "#20E3FF")); textSize = 16f; setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(Color.parseColor(if (OverlayPrefs.isFireMode(ctx)) "#B34D1906" else "#B30F344D"))
+                    setStroke(2, Color.parseColor(if (OverlayPrefs.isFireMode(ctx)) "#FF8C2B" else "#20E3FF"))
+                }
+                layoutParams = LinearLayout.LayoutParams(54, 54)
+                val repeater = object : Runnable {
+                    override fun run() {
+                        applyVal(cur + delta)
+                        repeatHandler.postDelayed(this, 42L)
+                    }
+                }
+                setOnTouchListener { v, e ->
+                    when (e.action) {
+                        MotionEvent.ACTION_DOWN -> {
+                            v.parent?.requestDisallowInterceptTouchEvent(true)
+                            applyVal(cur + delta)
+                            repeatHandler.removeCallbacks(repeater)
+                            repeatHandler.postDelayed(repeater, 300L)
+                            true
+                        }
+                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                            repeatHandler.removeCallbacks(repeater)
+                            true
+                        }
+                        else -> false
+                    }
+                }
             }
             sb = SeekBar(ctx).apply {
                 max = (maxVal - minVal).coerceAtLeast(1); progress = cur - minVal
@@ -181,8 +207,8 @@ object NodeConfigPanel {
                 addDivider()
                 addChipGrid(listOf("Center", "Customized", "Last-Hidden"), 3, node.mousePosMode) { node.mousePosMode = it }
                 addSwitchRow("FreeFire Prevent View Freezing", node.preventFreeze) { node.preventFreeze = it }
-                addStepperSlider("Horizontal Sensitivity", 20, 1000, 10, node.sensX) { node.sensX = it }
-                addStepperSlider("Vertical Sensitivity", 20, 1000, 10, node.sensY) { node.sensY = it }
+                addStepperSlider("Horizontal Sensitivity", 0, 2000, 1, node.sensX) { node.sensX = it }
+                addStepperSlider("Vertical Sensitivity", 0, 2000, 1, node.sensY) { node.sensY = it }
             }
             "SWIPE" -> {
                 addDivider()

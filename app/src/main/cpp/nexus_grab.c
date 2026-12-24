@@ -16,6 +16,9 @@
 static int fds[MAX_DEVS];
 static int ev_nums[MAX_DEVS];
 static int grabbed[MAX_DEVS];
+static int dev_is_mouse[MAX_DEVS];
+static int dev_acc_x[MAX_DEVS];
+static int dev_acc_y[MAX_DEVS];
 static int nfds = 0;
 static int last_nfds = -1;
 static int last_grabbed = -1;
@@ -86,6 +89,9 @@ static void remove_dev(int idx) {
         fds[j] = fds[j + 1];
         ev_nums[j] = ev_nums[j + 1];
         grabbed[j] = grabbed[j + 1];
+        dev_is_mouse[j] = dev_is_mouse[j + 1];
+        dev_acc_x[j] = dev_acc_x[j + 1];
+        dev_acc_y[j] = dev_acc_y[j + 1];
     }
     nfds--;
 }
@@ -107,11 +113,14 @@ static void scan_devices() {
 
         char name[128] = {0};
         ioctl(fd, EVIOCGNAME(sizeof(name) - 1), name);
-        if (contains_ci(name, "uinput") || contains_ci(name, "touchscreen") ||
-            contains_ci(name, "sec_touch") || contains_ci(name, "gpio_keys") ||
-            contains_ci(name, "qpnp_pon") || contains_ci(name, "pwrkey") ||
-            contains_ci(name, "headset") || contains_ci(name, "fingerprint") ||
-            contains_ci(name, "hall") || contains_ci(name, "sensor")) {
+        if (contains_ci(name, "uinput") || contains_ci(name, "virtual") ||
+            contains_ci(name, "touchscreen") || contains_ci(name, "sec_touch") ||
+            contains_ci(name, "e-pen") || contains_ci(name, "stylus") ||
+            contains_ci(name, "gpio_keys") || contains_ci(name, "qpnp_pon") ||
+            contains_ci(name, "pwrkey") || contains_ci(name, "headset") ||
+            contains_ci(name, "fingerprint") || contains_ci(name, "hall") ||
+            contains_ci(name, "sensor") || contains_ci(name, "gyro") ||
+            contains_ci(name, "accel") || contains_ci(name, "rotary")) {
             close(fd); continue;
         }
 
@@ -128,8 +137,9 @@ static void scan_devices() {
 
         if (has_bit(evbits, EV_ABS) && has_bit(absbits, ABS_MT_POSITION_X)) { close(fd); continue; }
 
-        int is_mouse = (has_bit(evbits, EV_REL) && (has_bit(relbits, REL_X) || has_bit(relbits, REL_Y)))
-                    || (has_bit(evbits, EV_KEY) && (has_bit(keybits, BTN_LEFT) || has_bit(keybits, BTN_RIGHT)));
+        // Strict real mouse check: MUST declare REL_X, REL_Y AND BTN_LEFT
+        int is_mouse = has_bit(evbits, EV_REL) && has_bit(relbits, REL_X) && has_bit(relbits, REL_Y)
+                    && has_bit(evbits, EV_KEY) && has_bit(keybits, BTN_LEFT);
         int is_kbd = has_bit(evbits, EV_KEY) &&
                      has_bit(keybits, KEY_W) && has_bit(keybits, KEY_A) &&
                      has_bit(keybits, KEY_S) && has_bit(keybits, KEY_D);
@@ -137,7 +147,13 @@ static void scan_devices() {
         if (is_mouse || is_kbd) {
             int g = (ioctl(fd, EVIOCGRAB, 1) == 0) ? 1 : 0;
             if (!g) { usleep(50000); g = (ioctl(fd, EVIOCGRAB, 1) == 0) ? 1 : 0; }
-            fds[nfds] = fd; ev_nums[nfds] = i; grabbed[nfds] = g; nfds++;
+            fds[nfds] = fd;
+            ev_nums[nfds] = i;
+            grabbed[nfds] = g;
+            dev_is_mouse[nfds] = is_mouse;
+            dev_acc_x[nfds] = 0;
+            dev_acc_y[nfds] = 0;
+            nfds++;
         } else {
             close(fd);
         }
@@ -151,7 +167,7 @@ int main() {
     claim_pid_file();
     scan_devices();
 
-    int ticks = 0, accX = 0, accY = 0;
+    int ticks = 0;
     struct input_event ev;
     while (running) {
         if (nfds == 0) { usleep(250000); scan_devices(); continue; }
@@ -169,15 +185,19 @@ int main() {
                 if (n == (ssize_t)sizeof(ev)) {
                     if (ev.type == EV_KEY && (ev.value == 0 || ev.value == 1)) {
                         if (printf("K %d %d\n", ev.code, ev.value) < 0) { running = 0; break; }
-                    } else if (ev.type == EV_REL) {
-                        if (ev.code == REL_X) accX += ev.value;
-                        else if (ev.code == REL_Y) accY += ev.value;
+                    } else if (ev.type == EV_REL && dev_is_mouse[i]) {
+                        if (ev.code == REL_X) dev_acc_x[i] += ev.value;
+                        else if (ev.code == REL_Y) dev_acc_y[i] += ev.value;
                         else if (ev.code == REL_WHEEL && ev.value != 0) {
                             if (printf("W %d\n", ev.value) < 0) { running = 0; break; }
                         }
-                    } else if (ev.type == EV_SYN && (accX != 0 || accY != 0)) {
-                        if (printf("R %d %d\n", accX, accY) < 0) { running = 0; break; }
-                        accX = 0; accY = 0;
+                    } else if (ev.type == EV_SYN && dev_is_mouse[i]) {
+                        if (ev.code == SYN_DROPPED) {
+                            dev_acc_x[i] = 0; dev_acc_y[i] = 0;
+                        } else if (ev.code == SYN_REPORT && (dev_acc_x[i] != 0 || dev_acc_y[i] != 0)) {
+                            if (printf("R %d %d\n", dev_acc_x[i], dev_acc_y[i]) < 0) { running = 0; break; }
+                            dev_acc_x[i] = 0; dev_acc_y[i] = 0;
+                        }
                     }
                 } else {
                     if (n == 0 || (n < 0 && errno != EAGAIN && errno != EINTR)) { remove_dev(i); emit_status(); }

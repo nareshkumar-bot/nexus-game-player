@@ -54,10 +54,10 @@ object OverlayPrefs {
     fun setSmoothSens(ctx: Context, v: Int) = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putInt("smooth_sens", v.coerceIn(0, 200)).apply()
     fun getHsKey(ctx: Context) = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getString("hs_key", "Empty") ?: "Empty"
     fun setHsKey(ctx: Context, k: String) = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putString("hs_key", k).apply()
-    fun getHsSpeed(ctx: Context) = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getInt("hs_speed", 180).coerceIn(0, 500)
-    fun setHsSpeed(ctx: Context, v: Int) = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putInt("hs_speed", v.coerceIn(0, 500)).apply()
-    fun getHsLimit(ctx: Context) = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getInt("hs_limit", 0).coerceIn(0, 500)
-    fun setHsLimit(ctx: Context, v: Int) = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putInt("hs_limit", v.coerceIn(0, 500)).apply()
+    fun getHsSpeed(ctx: Context) = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getInt("hs_speed", 250).coerceIn(0, 1500)
+    fun setHsSpeed(ctx: Context, v: Int) = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putInt("hs_speed", v.coerceIn(0, 1500)).apply()
+    fun getHsLimit(ctx: Context) = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getInt("hs_limit", 0).coerceIn(0, 1500)
+    fun setHsLimit(ctx: Context, v: Int) = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putInt("hs_limit", v.coerceIn(0, 1500)).apply()
     fun getRecoilKey(ctx: Context) = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getString("recoil_key", "Empty") ?: "Empty"
     fun setRecoilKey(ctx: Context, k: String) = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putString("recoil_key", k).apply()
     fun getRecoilStrength(ctx: Context) = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getInt("recoil_strength", 0).coerceIn(-100, 100)

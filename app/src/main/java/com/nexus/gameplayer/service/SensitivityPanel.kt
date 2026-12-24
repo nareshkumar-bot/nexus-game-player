@@ -207,8 +207,8 @@ object SensitivityPanel {
         // 2. AUTO HEADSHOT (VIEW LOCK ONLY + LONG-PRESS CONTINUOUS DRAG)
         body.addView(sectionTitle("2. AUTO HEADSHOT (AIM LOCK ONLY • LONG PRESS)"))
         keyBindRow("Headshot Key (e.g. Mouse-L)", hsKey) { hsKey = it }
-        editableSliderRow("Drag Speed (0 - 500)", 0, 500, hsSpeed, "0 = OFF • Higher = faster smooth head drag") { hsSpeed = it }
-        editableSliderRow("Drag Limit (0 - 500)", 0, 500, hsLimit, "0 = Continuous drag till key release • 1-500 = Height cap") { hsLimit = it }
+        editableSliderRow("Drag Speed (0 - 1500)", 0, 1500, hsSpeed, "0 = OFF • Higher = faster smooth head drag") { hsSpeed = it }
+        editableSliderRow("Drag Limit (0 - 1500)", 0, 1500, hsLimit, "0 = Continuous drag till key release • 1-1500 = Height cap") { hsLimit = it }
 
         body.addView(View(ctx).apply {
             setBackgroundColor(Color.parseColor("#33FFFFFF"))

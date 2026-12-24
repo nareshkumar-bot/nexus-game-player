@@ -93,10 +93,10 @@ fun SensitivityScreen() {
                     Text("Key: $hsKey", color = glass.textSecondary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 }
                 Spacer(Modifier.height(8.dp))
-                EditableSensSlider("Drag Speed (0-500)", hsSpeed, 0, 500) {
+                EditableSensSlider("Drag Speed (0-1500)", hsSpeed, 0, 1500) {
                     hsSpeed = it; OverlayPrefs.setHsSpeed(ctx, it)
                 }
-                EditableSensSlider("Drag Limit (0 = Unlimited Long Press)", hsLimit, 0, 500) {
+                EditableSensSlider("Drag Limit (0 = Unlimited • Max 1500)", hsLimit, 0, 1500) {
                     hsLimit = it; OverlayPrefs.setHsLimit(ctx, it)
                 }
             }

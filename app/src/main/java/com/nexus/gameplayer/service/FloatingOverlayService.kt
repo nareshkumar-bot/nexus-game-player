@@ -118,6 +118,10 @@ class FloatingOverlayService : Service() {
     @Volatile private var cursorDrawSize = 54f
     @Volatile private var cursorLoopRunning = false
     private var lastCursorFrameNs = 0L
+    private var lastRealMouseMs = 0L
+    private var idleDriftStartMs = 0L
+    private var idleDriftX = 0f
+    private var idleDriftY = 0f
     private var lastSentViewY = Int.MIN_VALUE
     private var lastFrameNs = 0L
     @Volatile private var aimLoopRunning = false
@@ -169,79 +173,79 @@ class FloatingOverlayService : Service() {
             val dtSec = if (lastFrameNs == 0L) 0.0083f else ((frameTimeNanos - lastFrameNs) / 1_000_000_000f).coerceIn(0.002f, 0.025f)
             lastFrameNs = frameTimeNanos
 
-            val rdx: Float; val rdy: Float
-            synchronized(aimLockObj) { rdx = rawAccX; rdy = rawAccY; rawAccX = 0f; rawAccY = 0f }
-
             val vNode = ActiveGameState.cachedNodes.firstOrNull { it.kind == "VIEW" }
             if (vNode != null) {
-                val cx = vNode.x + 67f; val cy = vNode.y + 67f
-                if (!viewDown) {
-                    viewCurX = cx; viewCurY = cy; targetViewX = cx; targetViewY = cy; viewDown = true
-                    lastSentViewFx = cx; lastSentViewFy = cy
-                    InputInjector.down(1, cx, cy)
-                }
+                var sendMove = false
+                var sendX = 0f
+                var sendY = 0f
 
-                // 1. Ultra-Smooth Infinite Mouse Aim (0 - 200, NO boundary reset ever -> Fire & WASD never stick!)
-                val smoothLvl = cachedSmoothSens.coerceIn(0, 200)
-                if (rdx != 0f || rdy != 0f) {
-                    val rawMag = kotlin.math.hypot(rdx.toDouble(), rdy.toDouble()).toFloat()
-                    val jitterGain = if (smoothLvl > 0 && rawMag < 1.15f) (0.50f + 0.43f * rawMag) else 1f
-                    val sensBoost = (0.45f + (smoothLvl / 100f) * 1.45f) * cachedDpiScale
-                    val nodeMultX = (vNode.sensX / 150f).coerceIn(0.35f, 3.5f)
-                    val nodeMultY = (vNode.sensY / 150f).coerceIn(0.35f, 3.5f)
-                    targetViewX += rdx * nodeMultX * sensBoost * jitterGain
-                    targetViewY += rdy * nodeMultY * sensBoost * jitterGain
-                }
+                synchronized(aimLockObj) {
+                    val rdx = rawAccX; val rdy = rawAccY
+                    rawAccX = 0f; rawAccY = 0f
 
-                // 2. Auto Headshot (ONLY when View Locked, smooth continuous drag on long press, never blocks manual aim!)
-                if (hsActive && cachedHsSpeed > 0) {
-                    val baseSpd = cachedHsSpeed * 4.8f * cachedDpiScale
-                    if (cachedHsLimit <= 0) {
-                        // Unlimited continuous upward drag while trigger key is held
-                        val step = baseSpd * dtSec
-                        targetViewY -= step
-                        hsDraggedPx += step
-                    } else {
-                        val limitPx = cachedHsLimit * 3.0f * cachedDpiScale
-                        val rem = limitPx - hsDraggedPx
-                        if (rem > 0.25f) {
-                            val easeZone = (limitPx * 0.22f).coerceAtLeast(16f)
-                            val ease = (rem / easeZone).coerceIn(0.35f, 1.0f)
-                            val step = (baseSpd * ease * dtSec).coerceAtMost(rem)
-                            targetViewY -= step
-                            hsDraggedPx += step
+                    val cx = vNode.x + 67f; val cy = vNode.y + 67f
+                    if (!viewDown) {
+                        viewCurX = cx; viewCurY = cy; targetViewX = cx; targetViewY = cy; viewDown = true
+                        lastSentViewFx = cx; lastSentViewFy = cy
+                        InputInjector.down(1, cx, cy)
+                    }
+
+                    // 1. Pure Constant 1:1 Linear Sensitivity (slow, medium, fast flick & beyond boundaries = EXACT same sens!)
+                    val smoothLvl = cachedSmoothSens.coerceIn(0, 200)
+                    if (rdx != 0f || rdy != 0f) {
+                        val sensBoost = (0.50f + (smoothLvl / 100f) * 1.25f) * cachedDpiScale
+                        val nodeMultX = (vNode.sensX.coerceAtLeast(0)) / 150f
+                        val nodeMultY = (vNode.sensY.coerceAtLeast(0)) / 150f
+                        targetViewX += rdx * nodeMultX * sensBoost
+                        targetViewY += rdy * nodeMultY * sensBoost
+                    }
+
+                    // 2. Auto Headshot Continuous Drag (direct 0-lag apply so fast/long press never lags behind smoothing)
+                    if (hsActive && cachedHsSpeed > 0) {
+                        val baseSpd = cachedHsSpeed * 6.5f * cachedDpiScale
+                        var hsStep = baseSpd * dtSec
+                        if (cachedHsLimit > 0) {
+                            val limitPx = cachedHsLimit * 3.5f * cachedDpiScale
+                            val rem = limitPx - hsDraggedPx
+                            hsStep = if (rem > 0.2f) hsStep.coerceAtMost(rem) else 0f
+                        }
+                        if (hsStep > 0f) {
+                            viewCurY -= hsStep
+                            targetViewY -= hsStep
+                            hsDraggedPx += hsStep
                         }
                     }
-                }
 
-                // 3. Recoil Control (-100 Down to +100 Up, ONLY when View Locked, continuous while held)
-                if (recoilActive && cachedRecoilVal != 0) {
-                    val rv = cachedRecoilVal
-                    val mag = abs(rv).toFloat()
-                    val pxPerSec = (5.5f * mag + 0.06f * mag * mag) * cachedDpiScale
-                    val step = pxPerSec * dtSec
-                    if (rv > 0) targetViewY -= step else targetViewY += step
-                }
-
-                // 4. Zero-Lag Velocity-Adaptive 120Hz Interpolation (unbounded coordinates — never lifts pointer 1)
-                val remX = targetViewX - viewCurX
-                val remY = targetViewY - viewCurY
-                val remDist = kotlin.math.hypot(remX.toDouble(), remY.toDouble()).toFloat()
-                if (remDist > 0.03f) {
-                    if (smoothLvl == 0 || remDist < 0.18f) {
-                        viewCurX = targetViewX; viewCurY = targetViewY
-                    } else {
-                        val velBoost = (remDist * 1.65f).coerceAtMost(120f)
-                        val cutoff = (22f + (200 - smoothLvl) * 0.28f + velBoost)
-                        val blend = (1.0 - kotlin.math.exp((-dtSec * cutoff).toDouble())).toFloat().coerceIn(0.22f, 0.94f)
-                        viewCurX += remX * blend
-                        viewCurY += remY * blend
+                    // 3. Recoil Control (-100 Down to +100 Up, direct 0-lag continuous apply)
+                    if (recoilActive && cachedRecoilVal != 0) {
+                        val rv = cachedRecoilVal
+                        val mag = abs(rv).toFloat()
+                        val step = (6.0f * mag + 0.07f * mag * mag) * cachedDpiScale * dtSec
+                        if (rv > 0) { viewCurY -= step; targetViewY -= step }
+                        else { viewCurY += step; targetViewY += step }
                     }
-                    if (lastSentViewFx.isNaN() || lastSentViewFy.isNaN() || abs(viewCurX - lastSentViewFx) >= 0.12f || abs(viewCurY - lastSentViewFy) >= 0.12f) {
+
+                    // 4. Constant Linear Smoothing (ZERO velBoost jump -> no sudden acceleration on fast flicks!)
+                    val remX = targetViewX - viewCurX
+                    val remY = targetViewY - viewCurY
+                    val remDist = kotlin.math.hypot(remX.toDouble(), remY.toDouble()).toFloat()
+                    if (remDist > 0.03f) {
+                        if (smoothLvl == 0 || remDist < 0.15f) {
+                            viewCurX = targetViewX; viewCurY = targetViewY
+                        } else {
+                            val cutoff = (165f - smoothLvl * 0.48f).coerceIn(55f, 165f)
+                            val blend = (1.0 - kotlin.math.exp((-dtSec * cutoff).toDouble())).toFloat().coerceIn(0.32f, 0.96f)
+                            viewCurX += remX * blend
+                            viewCurY += remY * blend
+                        }
+                    }
+
+                    if (lastSentViewFx.isNaN() || lastSentViewFy.isNaN() || abs(viewCurX - lastSentViewFx) >= 0.10f || abs(viewCurY - lastSentViewFy) >= 0.10f) {
                         lastSentViewFx = viewCurX; lastSentViewFy = viewCurY
-                        InputInjector.move(1, viewCurX, viewCurY)
+                        sendMove = true; sendX = viewCurX; sendY = viewCurY
                     }
                 }
+                if (sendMove) InputInjector.move(1, sendX, sendY)
             }
             Choreographer.getInstance().postFrameCallback(this)
         }
@@ -624,11 +628,28 @@ class FloatingOverlayService : Service() {
                     handleKeyUp(key)
                 }
             },
-            onMouseMove = { dx, dy ->
+            onMouseMove = { rawDx, rawDy ->
+                val nowMs = System.currentTimeMillis()
+                // Idle Anti-Drift Gate: 0 deadzone while moving, blocks phantom 1-3px sleep/recalibration drift every 1-2 mins!
+                var dx = rawDx.toFloat()
+                var dy = rawDy.toFloat()
+                if (nowMs - lastRealMouseMs > 420L) {
+                    if (nowMs - idleDriftStartMs > 120L) {
+                        idleDriftStartMs = nowMs; idleDriftX = 0f; idleDriftY = 0f
+                    }
+                    idleDriftX += dx; idleDriftY += dy
+                    if (kotlin.math.hypot(idleDriftX.toDouble(), idleDriftY.toDouble()) < 4.0) {
+                        return@startInputListener
+                    }
+                    dx = idleDriftX; dy = idleDriftY
+                    idleDriftX = 0f; idleDriftY = 0f
+                }
+                lastRealMouseMs = nowMs
+
                 val b = screenBounds()
                 if (!isViewLocked) {
-                    if (abs(dx) > 360 || abs(dy) > 360) return@startInputListener
-                    if (System.currentTimeMillis() - lastRightClickMs < 25L) return@startInputListener
+                    if (abs(dx) > 1200f || abs(dy) > 1200f) return@startInputListener
+                    if (nowMs - lastRightClickMs < 25L) return@startInputListener
                     val smoothBoost = 0.65f + (cachedSmoothSens.coerceIn(0, 200) / 100f) * 1.15f
                     val dexSafeY = if (activeDisplayId != Display.DEFAULT_DISPLAY) 64f else 0f
                     synchronized(cursorLockObj) {
@@ -637,7 +658,7 @@ class FloatingOverlayService : Service() {
                     }
                     kickCursorLoop()
                 } else {
-                    if (abs(dx) > 480 || abs(dy) > 480) return@startInputListener
+                    if (abs(dx) > 2000f || abs(dy) > 2000f) return@startInputListener
                     synchronized(aimLockObj) {
                         rawAccX += dx
                         rawAccY += dy
@@ -697,11 +718,27 @@ class FloatingOverlayService : Service() {
         if (viewNode != null && keysMatch(viewNode.label, keyName)) { toggleMouseLock(); return }
         if (viewNode != null && viewNode.resetViewKey != "Empty" && keysMatch(viewNode.resetViewKey, keyName)) { resetViewFinger(); return }
 
-        // Auto Headshot Trigger: ONLY active when View Lock is ON (works with long press + live aim!)
+        // Auto Headshot Trigger: ONLY active when View Lock is ON — 0ms INSTANT drag on EVERY press + smooth long press!
         if (isViewLocked && cachedHsKey != "Empty" && keysMatch(cachedHsKey, keyName) && cachedHsSpeed > 0 && viewNode != null) {
-            hsDraggedPx = 0f
-            hsActive = true
             ensureViewFingerDown()
+            var immX = 0f; var immY = 0f; var doImm = false
+            synchronized(aimLockObj) {
+                hsDraggedPx = 0f
+                hsActive = true
+                var firstStep = (cachedHsSpeed * 0.055f * cachedDpiScale).coerceAtLeast(2.5f)
+                if (cachedHsLimit > 0) {
+                    val limitPx = cachedHsLimit * 3.5f * cachedDpiScale
+                    firstStep = firstStep.coerceAtMost(limitPx)
+                }
+                if (firstStep > 0f && viewDown) {
+                    viewCurY -= firstStep
+                    targetViewY -= firstStep
+                    hsDraggedPx += firstStep
+                    lastSentViewFy = viewCurY
+                    immX = viewCurX; immY = viewCurY; doImm = true
+                }
+            }
+            if (doImm) InputInjector.move(1, immX, immY)
             startAimLoop()
         }
 
@@ -880,6 +917,9 @@ class FloatingOverlayService : Service() {
         val wrap = FrameLayout(this)
         val visualBar = object : View(this) {
             private val prefs = getSharedPreferences("nexus_settings", MODE_PRIVATE)
+            private val ovPrefListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+                loadCachedSettings()
+            }
             private val prefListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
                 if (key == "fire_mode") {
                     handler.post {
@@ -904,9 +944,11 @@ class FloatingOverlayService : Service() {
                 super.onAttachedToWindow()
                 applyEdgeStyle()
                 prefs.registerOnSharedPreferenceChangeListener(prefListener)
+                getSharedPreferences("nexus_overlay_prefs", MODE_PRIVATE).registerOnSharedPreferenceChangeListener(ovPrefListener)
             }
             override fun onDetachedFromWindow() {
                 prefs.unregisterOnSharedPreferenceChangeListener(prefListener)
+                getSharedPreferences("nexus_overlay_prefs", MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(ovPrefListener)
                 super.onDetachedFromWindow()
             }
         }
