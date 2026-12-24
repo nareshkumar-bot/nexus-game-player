@@ -278,9 +278,8 @@ object NexusTouchServer {
                     .toList()
 
                 val cmds = StringBuilder()
-                pkgs.forEach { pkg -> cmds.append("am force-stop "").append(pkg).append("" 2>/dev/null; ") }
+                pkgs.forEach { pkg -> cmds.append("am force-stop '").append(pkg).append("' 2>/dev/null; ") }
 
-                // Parse Recents task IDs in pure Kotlin (works on all Android phones without awk)
                 val recents = runSh("dumpsys activity recents 2>/dev/null")
                 val idRegex = Regex("""\bid=(\d+)""")
                 var curId: String? = null
@@ -330,14 +329,14 @@ object NexusTouchServer {
                 else -> "1.0"
             }
             val cmd = if (fps > 0) {
-                "cmd game mode $mode "$gamePkg" 2>/dev/null; " +
-                    "cmd game set --mode $mode --fps $fps "$gamePkg" 2>/dev/null; " +
-                    "cmd game set --fps $fps "$gamePkg" 2>/dev/null; " +
-                    "device_config put game_overlay "$gamePkg" mode=$modeNum,fps=$fps,downscaleFactor=$scale 2>/dev/null; true"
+                "cmd game mode $mode '$gamePkg' 2>/dev/null; " +
+                    "cmd game set --mode $mode --fps $fps '$gamePkg' 2>/dev/null; " +
+                    "cmd game set --fps $fps '$gamePkg' 2>/dev/null; " +
+                    "device_config put game_overlay '$gamePkg' mode=$modeNum,fps=$fps,downscaleFactor=$scale 2>/dev/null; true"
             } else {
-                "cmd game mode $mode "$gamePkg" 2>/dev/null; " +
-                    "cmd game set --mode $mode --fps 0 "$gamePkg" 2>/dev/null; " +
-                    "device_config delete game_overlay "$gamePkg" 2>/dev/null; true"
+                "cmd game mode $mode '$gamePkg' 2>/dev/null; " +
+                    "cmd game set --mode $mode --fps 0 '$gamePkg' 2>/dev/null; " +
+                    "device_config delete game_overlay '$gamePkg' 2>/dev/null; true"
             }
             runSh(cmd)
         }
