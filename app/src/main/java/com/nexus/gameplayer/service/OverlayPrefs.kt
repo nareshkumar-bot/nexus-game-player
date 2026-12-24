@@ -41,6 +41,8 @@ data class KeyNode(
 )
 
 object OverlayPrefs {
+    fun isFireMode(ctx: Context): Boolean = ctx.getSharedPreferences("nexus_settings", Context.MODE_PRIVATE).getBoolean("fire_mode", false)
+    fun setFireMode(ctx: Context, fire: Boolean) = ctx.getSharedPreferences("nexus_settings", Context.MODE_PRIVATE).edit().putBoolean("fire_mode", fire).apply()
     private const val PREF = "nexus_overlay_prefs"
     fun getPerfMode(ctx: Context) = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getString("perf_mode", "Balanced") ?: "Balanced"
     fun setPerfMode(ctx: Context, mode: String) = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putString("perf_mode", mode).apply()

@@ -79,7 +79,8 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
-            var isDarkTheme by remember { mutableStateOf(true) }
+            val themePrefs = remember { getSharedPreferences("nexus_settings", Context.MODE_PRIVATE) }
+            var isFireMode by remember { mutableStateOf(themePrefs.getBoolean("fire_mode", false)) }
             var selectedTab by remember { mutableIntStateOf(0) }
             var lastBackMs by remember { mutableLongStateOf(0L) }
             var isActivatedState by remember { mutableStateOf(AdbState.isActivated || InputInjector.daemonReady) }
@@ -113,7 +114,7 @@ class MainActivity : ComponentActivity() {
             val games = remember { mutableStateListOf<GameItem>().apply { addAll(GameStorage.loadGames(this@MainActivity)) } }
             val installedApps = remember { GameStorage.getInstalledApps(this@MainActivity) }
 
-            NexusTheme(darkTheme = isDarkTheme) {
+            NexusTheme(fireMode = isFireMode) {
                 val glass = LocalNexusGlass.current
                 Box(
                     modifier = Modifier
@@ -177,7 +178,7 @@ class MainActivity : ComponentActivity() {
                             }
                             3 -> Box(Modifier.fillMaxSize().padding(bottom = 86.dp)) { YouScreen() }
                             4 -> Box(Modifier.fillMaxSize().padding(bottom = 86.dp)) {
-                                SettingsScreen(isDarkTheme = isDarkTheme, onToggleTheme = { isDarkTheme = !isDarkTheme })
+                                SettingsScreen(isFireMode = isFireMode, onToggleTheme = { fire -> isFireMode = fire; themePrefs.edit().putBoolean("fire_mode", fire).apply() })
                             }
                         }
                     }

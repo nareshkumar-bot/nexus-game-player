@@ -12,15 +12,16 @@ import android.widget.TextView
 
 object SidebarCardBuilder {
     fun build(ctx: Context, gameName: String, onAction: (String) -> Unit, onClose: () -> Unit): View {
+        val isFire = OverlayPrefs.isFireMode(ctx)
         val card = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(30, 24, 30, 24)
             elevation = 20f
             background = GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(Color.parseColor("#E60D3856"), Color.parseColor("#EC071E30"), Color.parseColor("#F004121F"))
+                if (isFire) intArrayOf(Color.parseColor("#EB451606"), Color.parseColor("#F0240A03"), Color.parseColor("#F5120401")) else intArrayOf(Color.parseColor("#E60D3856"), Color.parseColor("#EC071E30"), Color.parseColor("#F004121F"))
             ).apply {
-                setStroke(3, Color.parseColor("#B320E3FF"))
+                setStroke(3, Color.parseColor(if (isFire) "#CCFF8C2B" else "#B320E3FF"))
                 cornerRadius = 52f
             }
         }
@@ -38,7 +39,7 @@ object SidebarCardBuilder {
             gravity = Gravity.CENTER
             background = GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.parseColor("#20E3FF"), Color.parseColor("#1A78FF"))
+                if (isFire) intArrayOf(Color.parseColor("#FFA826"), Color.parseColor("#FF3D00")) else intArrayOf(Color.parseColor(if (isFire) "#FF9838" else "#20E3FF"), Color.parseColor("#1A78FF"))
             ).apply { cornerRadius = 24f; setStroke(2, Color.parseColor("#CCF0FCFF")) }
             layoutParams = LinearLayout.LayoutParams(68, 68).apply { marginEnd = 18 }
         })
@@ -54,8 +55,8 @@ object SidebarCardBuilder {
             maxLines = 1
         })
         titleCol.addView(TextView(ctx).apply {
-            text = "NEXUS AQUA OVERLAY"
-            setTextColor(Color.parseColor("#20E3FF"))
+            text = if (isFire) "NEXUS FIRE OVERLAY" else "NEXUS AQUA OVERLAY"
+            setTextColor(Color.parseColor(if (isFire) "#FF9838" else "#20E3FF"))
             textSize = 9.5f
             setTypeface(null, Typeface.BOLD)
         })
@@ -117,7 +118,7 @@ object SidebarCardBuilder {
                     background = when {
                         isPrimary -> GradientDrawable(
                             GradientDrawable.Orientation.TL_BR,
-                            intArrayOf(Color.parseColor("#20E3FF"), Color.parseColor("#1A78FF"))
+                            if (isFire) intArrayOf(Color.parseColor("#FFA826"), Color.parseColor("#FF3D00")) else intArrayOf(Color.parseColor(if (isFire) "#FF9838" else "#20E3FF"), Color.parseColor("#1A78FF"))
                         ).apply { cornerRadius = 34f; setStroke(2, Color.parseColor("#CCF0FCFF")) }
                         isExit -> GradientDrawable().apply {
                             setColor(Color.parseColor("#2EFF4D4D"))
@@ -125,8 +126,8 @@ object SidebarCardBuilder {
                             cornerRadius = 34f
                         }
                         else -> GradientDrawable().apply {
-                            setColor(Color.parseColor("#384CB8E8"))
-                            setStroke(2, Color.parseColor("#708CEBFF"))
+                            setColor(Color.parseColor(if (isFire) "#448A3010" else "#384CB8E8"))
+                            setStroke(2, Color.parseColor(if (isFire) "#88FF9642" else "#708CEBFF"))
                             cornerRadius = 34f
                         }
                     }
@@ -172,7 +173,7 @@ object SidebarCardBuilder {
             text = "RAM $usedPct%"
             textSize = 11f
             setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor("#20E3FF"))
+            setTextColor(Color.parseColor(if (isFire) "#FF9838" else "#20E3FF"))
             setPadding(16, 4, 16, 4)
             background = GradientDrawable().apply {
                 setColor(Color.parseColor("#2E20E3FF"))

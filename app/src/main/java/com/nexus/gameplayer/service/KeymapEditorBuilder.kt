@@ -10,6 +10,7 @@ object KeymapEditorBuilder {
     @Volatile var onExternalKey: ((String) -> Unit)? = null
 
     fun build(ctx: Context, gamePkg: String, onClose: () -> Unit): FrameLayout {
+        val isFire = OverlayPrefs.isFireMode(ctx)
         val nodes = OverlayPrefs.loadNodes(ctx, gamePkg)
         val viewMap = mutableMapOf<FrameLayout, KeyNode>()
         val swipeEndMap = mutableMapOf<FrameLayout, View>()
@@ -167,7 +168,7 @@ object KeymapEditorBuilder {
                 private val innerP = Paint(Paint.ANTI_ALIAS_FLAG)
                 private val arrowP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     style = Paint.Style.FILL
-                    color = Color.parseColor("#2BE8FF")
+                    color = Color.parseColor(if (isFire) "#FFC145" else "#2BE8FF")
                 }
                 private val arcRect = RectF()
 
@@ -196,7 +197,7 @@ object KeymapEditorBuilder {
                     // 1. Translucent Water Bubble Interior
                     fillP.shader = RadialGradient(
                         cx - r * 0.22f, cy - r * 0.22f, r * 1.12f,
-                        intArrayOf(Color.parseColor("#26FFFFFF"), tintMid, tintEdge),
+                        if (isFire) intArrayOf(Color.parseColor("#33FFE08A"), Color.parseColor("#66FF7A1A"), Color.parseColor("#B3D93800")) else intArrayOf(Color.parseColor("#26FFFFFF"), tintMid, tintEdge),
                         floatArrayOf(0f, 0.62f, 1f),
                         Shader.TileMode.CLAMP
                     )
@@ -208,7 +209,7 @@ object KeymapEditorBuilder {
                     canvas.drawCircle(cx, cy, r - 1f, glowP)
 
                     rimP.strokeWidth = if (isSel) 3.2f else 2.2f
-                    rimP.color = if (isSel) Color.parseColor("#FFFDE047") else Color.parseColor("#E6D8FAFF")
+                    rimP.color = if (isSel) Color.parseColor("#FFFDE047") else Color.parseColor(if (isFire) "#E6FFD57A" else "#E6D8FAFF")
                     canvas.drawCircle(cx, cy, r - 1.5f, rimP)
 
                     // 3. Glossy Top-Left Specular Arc + Droplet Shine
@@ -413,7 +414,7 @@ object KeymapEditorBuilder {
             elevation = 16f
             background = GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(Color.parseColor("#8C6AD4F5"), Color.parseColor("#A6123C59"))
+                if (isFire) intArrayOf(Color.parseColor("#99B84614"), Color.parseColor("#B3381104")) else intArrayOf(Color.parseColor("#8C6AD4F5"), Color.parseColor("#A6123C59"))
             ).apply {
                 setStroke(3, Color.parseColor("#E6C8F8FF"))
                 cornerRadius = 46f

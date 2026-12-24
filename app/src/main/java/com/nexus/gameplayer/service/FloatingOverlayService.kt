@@ -689,12 +689,14 @@ class FloatingOverlayService : Service() {
     private fun showEdgeTab() {
         val edge = OverlayPrefs.getEdge(this); val isHoriz = edge == "TOP" || edge == "BOTTOM"
         val wrap = FrameLayout(this)
+        val isFire = OverlayPrefs.isFireMode(this)
         val visualBar = View(this).apply {
             background = GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(Color.parseColor("#CC0A2842"), Color.parseColor("#E606192B"))
+                if (isFire) intArrayOf(Color.parseColor("#CC421506"), Color.parseColor("#E61F0702"))
+                else intArrayOf(Color.parseColor("#CC0A2842"), Color.parseColor("#E606192B"))
             ).apply {
-                setStroke(4, Color.parseColor("#20E3FF"))
+                setStroke(4, Color.parseColor(if (isFire) "#FF8C2B" else "#20E3FF"))
                 cornerRadius = 24f
             }
         }
@@ -909,13 +911,13 @@ class FloatingOverlayService : Service() {
             runCatching {
                 val b = screenBounds()
                 val icon = runCatching { packageManager.getApplicationIcon(gamePkg) }.getOrNull()
-                val animView = WaterLaunchAnimationView(this, name, icon).apply {
+                val animView = WaterLaunchAnimationView(this, name, icon, OverlayPrefs.isFireMode(this)).apply {
                     alpha = 0f
                     scaleX = 0.92f
                     scaleY = 0.92f
                 }
                 val lp = WindowManager.LayoutParams(
-                    b.width(), b.height(),
+                    WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
                     WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                     WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                         WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
@@ -984,9 +986,12 @@ class FloatingOverlayService : Service() {
                 nodes.forEach { n ->
                     val r = if (n.kind == "JOYSTICK") n.radius / 2f else 38f
                     val cx = n.x + r + 25f; val cy = n.y + r + 25f
+                    val fireHud = OverlayPrefs.isFireMode(this@FloatingOverlayService)
+                    rim.color = Color.parseColor(if (fireHud) "#D9FFD17A" else "#D9D8FAFF")
                     fill.shader = RadialGradient(
                         cx - r * 0.25f, cy - r * 0.25f, r * 1.1f,
-                        intArrayOf(Color.parseColor("#24FFFFFF"), Color.parseColor("#555CE0FF"), Color.parseColor("#9E20C8FF")),
+                        if (fireHud) intArrayOf(Color.parseColor("#33FFE08A"), Color.parseColor("#66FF7A1A"), Color.parseColor("#A6D93800"))
+                        else intArrayOf(Color.parseColor("#24FFFFFF"), Color.parseColor("#555CE0FF"), Color.parseColor("#9E20C8FF")),
                         floatArrayOf(0f, 0.65f, 1f),
                         Shader.TileMode.CLAMP
                     )
