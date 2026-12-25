@@ -30,7 +30,7 @@ object InputInjector {
     private fun expectedTag(): String = appCtx?.applicationInfo?.sourceDir ?: ""
 
     private fun connectDaemonSocket(): Boolean {
-        val want = "PONG_V6 ${expectedTag()}".trim()
+        val want = "PONG_V7 ${expectedTag()}".trim()
         return runCatching {
             val s = Socket()
             s.connect(InetSocketAddress("127.0.0.1", 27183), 250)
@@ -158,6 +158,13 @@ object InputInjector {
     fun recenter(pointerId: Int, cx: Float, cy: Float, nx: Float, ny: Float) {
         onTouchVisual?.invoke(1, pointerId, nx, ny)
         send("R $pointerId ${fmt(cx)} ${fmt(cy)} ${fmt(nx)} ${fmt(ny)}")
+    }
+
+    fun swapView(oldId: Int, newId: Int, cx: Float, cy: Float, nx: Float, ny: Float) {
+        onTouchVisual?.invoke(2, oldId, 0f, 0f)
+        onTouchVisual?.invoke(0, newId, cx, cy)
+        if (nx != cx || ny != cy) onTouchVisual?.invoke(1, newId, nx, ny)
+        send("W $oldId $newId ${fmt(cx)} ${fmt(cy)} ${fmt(nx)} ${fmt(ny)}")
     }
 
     fun setDisplayId(displayId: Int) = send("S $displayId")

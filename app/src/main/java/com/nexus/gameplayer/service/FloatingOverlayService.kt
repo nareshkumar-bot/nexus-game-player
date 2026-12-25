@@ -68,7 +68,11 @@ class FloatingOverlayService : Service() {
     private val macroExec = Executors.newCachedThreadPool()
     private val heldKeys = ConcurrentHashMap.newKeySet<String>()
     private var timerSec = 0
-    private val VIEW_PID = 14
+    private val VIEW_PID_A = 13
+    private val VIEW_PID_B = 14
+    @Volatile private var activeViewPid = 14
+    @Volatile private var cachedScrW = 2400f
+    @Volatile private var cachedScrH = 1080f
     private val aimWakeLock = java.util.concurrent.locks.ReentrantLock()
     private val aimWakeCond = aimWakeLock.newCondition()
     @Volatile private var aimSignaled = false
@@ -196,7 +200,9 @@ class FloatingOverlayService : Service() {
     private fun runAimEngineLoop() {
         runCatching { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_AUDIO) }
         while (aimEngineAlive) {
-            var act = 0 // 0=none, 1=down, 2=move, 3=0ms-recenter, 4=up
+            var act = 0 // 0=none, 1=down, 2=move, 3=dual-id-swap, 4=up
+            var pidOut = activeViewPid
+            var newPidOut = activeViewPid
             var ax = 0f; var ay = 0f; var bx = 0f; var by = 0f
             var waitNs = 16_000_000L
 
@@ -205,15 +211,14 @@ class FloatingOverlayService : Service() {
             lastPumpTickNs = nowNs
 
             val vNode = ActiveGameState.cachedNodes.firstOrNull { it.kind == "VIEW" }
-            val b = screenBounds()
-            val scrW = b.width().toFloat().coerceAtLeast(800f)
-            val scrH = b.height().toFloat().coerceAtLeast(480f)
+            val scrW = cachedScrW
+            val scrH = cachedScrH
 
             synchronized(aimLockObj) {
                 val active = isViewLocked && isOverlayVisible && editorOverlay == null && wantViewActive && vNode != null
                 if (!active || needForceLift) {
                     if (viewDown) {
-                        act = 4; ax = viewCurX; ay = viewCurY
+                        act = 4; pidOut = activeViewPid; ax = viewCurX; ay = viewCurY
                         viewDown = false
                     }
                     pendingRemX = 0f; pendingRemY = 0f
@@ -221,29 +226,37 @@ class FloatingOverlayService : Service() {
                     needForceLift = false; needManualReset = false
                     waitNs = 40_000_000L
                 } else {
-                    // Full physical screen boundary runway (never crosses outside 0..W / 0..H!)
-                    val pad = 24f
-                    val minX = pad
-                    val maxX = (scrW - pad).coerceAtLeast(pad + 200f)
-                    val minY = pad
-                    val maxY = (scrH - pad).coerceAtLeast(pad + 200f)
-                    val safeOriginX = (vNode!!.x + 67f).coerceIn(minX + 20f, maxX - 20f)
-                    val safeOriginY = (vNode.y + 67f).coerceIn(minY + 20f, maxY - 20f)
+                    // Full gesture-safe screen runway (never triggers Android back-edge or leaves physical screen)
+                    val padX = 64f
+                    val padY = 56f
+                    val minX = padX
+                    val maxX = (scrW - padX).coerceAtLeast(padX + 200f)
+                    val minY = padY
+                    val maxY = (scrH - padY).coerceAtLeast(padY + 200f)
+
+                    // Strict Right-Half Empty Look Origin (58%..80% X, 20%..72% Y) -> NEVER hijacked by Free Fire's left-half joystick!
+                    val safeOriginX = (vNode!!.x + 67f).coerceIn(scrW * 0.58f, scrW * 0.80f).coerceIn(minX + 20f, maxX - 20f)
+                    val safeOriginY = (vNode.y + 67f).coerceIn(scrH * 0.20f, scrH * 0.72f).coerceIn(minY + 20f, maxY - 20f)
 
                     if (needManualReset && viewDown) {
                         needManualReset = false
+                        val oldP = activeViewPid
+                        val newP = if (oldP == VIEW_PID_B) VIEW_PID_A else VIEW_PID_B
+                        activeViewPid = newP
                         viewCurX = safeOriginX; viewCurY = safeOriginY
                         targetViewX = safeOriginX; targetViewY = safeOriginY
                         lastSentViewFx = safeOriginX; lastSentViewFy = safeOriginY
-                        act = 3; ax = safeOriginX; ay = safeOriginY; bx = safeOriginX; by = safeOriginY
+                        act = 3; pidOut = oldP; newPidOut = newP
+                        ax = safeOriginX; ay = safeOriginY; bx = safeOriginX; by = safeOriginY
                         lastPumpSendNs = nowNs
                         waitNs = 4_000_000L
                     } else if (!viewDown) {
+                        activeViewPid = if (activeViewPid == VIEW_PID_B) VIEW_PID_A else VIEW_PID_B
                         viewCurX = safeOriginX; viewCurY = safeOriginY
                         targetViewX = safeOriginX; targetViewY = safeOriginY
                         lastSentViewFx = safeOriginX; lastSentViewFy = safeOriginY
                         viewDown = true
-                        act = 1; ax = safeOriginX; ay = safeOriginY
+                        act = 1; pidOut = activeViewPid; ax = safeOriginX; ay = safeOriginY
                         lastPumpSendNs = nowNs
                         waitNs = 4_000_000L
                     } else {
@@ -281,7 +294,7 @@ class FloatingOverlayService : Service() {
                                 val takeFrac = if (smoothLvl == 0 || remDist < 0.30f) {
                                     1.0f
                                 } else {
-                                    (1.0f - (smoothLvl / 200f) * 0.45f).coerceIn(0.55f, 1.0f)
+                                    (1.0f - (smoothLvl / 200f) * 0.40f).coerceIn(0.60f, 1.0f)
                                 }
                                 var stepX = pendingRemX * takeFrac
                                 var stepY = pendingRemY * takeFrac
@@ -300,19 +313,23 @@ class FloatingOverlayService : Service() {
                                 val nextX = viewCurX + stepX
                                 val nextY = viewCurY + stepY
 
-                                // Only wrap when hitting actual screen edge -> 0ms sleep-free jump back to empty VIEW spot!
+                                // Seamless Dual-ID Handoff (13 <-> 14) on screen edge -> ZERO Unity touch merge/stutter!
                                 if (nextX < minX || nextX > maxX || nextY < minY || nextY > maxY) {
+                                    val oldP = activeViewPid
+                                    val newP = if (oldP == VIEW_PID_B) VIEW_PID_A else VIEW_PID_B
+                                    activeViewPid = newP
                                     val rx = (safeOriginX + stepX).coerceIn(minX, maxX)
                                     val ry = (safeOriginY + stepY).coerceIn(minY, maxY)
                                     viewCurX = rx; viewCurY = ry
                                     targetViewX = rx; targetViewY = ry
                                     lastSentViewFx = rx; lastSentViewFy = ry
-                                    act = 3; ax = safeOriginX; ay = safeOriginY; bx = rx; by = ry
+                                    act = 3; pidOut = oldP; newPidOut = newP
+                                    ax = safeOriginX; ay = safeOriginY; bx = rx; by = ry
                                 } else {
                                     viewCurX = nextX; viewCurY = nextY
                                     targetViewX = nextX; targetViewY = nextY
                                     lastSentViewFx = nextX; lastSentViewFy = nextY
-                                    act = 2; ax = nextX; ay = nextY
+                                    act = 2; pidOut = activeViewPid; ax = nextX; ay = nextY
                                 }
                                 lastPumpSendNs = nowNs
                                 waitNs = if (kotlin.math.hypot(pendingRemX.toDouble(), pendingRemY.toDouble()) >= 0.05 || hasRecoil) 3_500_000L else 25_000_000L
@@ -321,14 +338,18 @@ class FloatingOverlayService : Service() {
                             }
                         } else {
                             pendingRemX = 0f; pendingRemY = 0f
-                            // Silent Edge Re-Arm: if paused near screen edge for 220ms (not firing), silently reset to VIEW spot
+                            // Silent Dual-ID Edge Re-Arm when paused near border (not firing)
                             val nearEdge = (viewCurX < minX + 180f || viewCurX > maxX - 180f || viewCurY < minY + 140f || viewCurY > maxY - 140f)
                             val distFromOrigin = kotlin.math.hypot((viewCurX - safeOriginX).toDouble(), (viewCurY - safeOriginY).toDouble()).toFloat()
                             if (!isFiring && !hasRecoil && nearEdge && distFromOrigin > 260f && (nowNs - lastPumpSendNs) >= 220_000_000L) {
+                                val oldP = activeViewPid
+                                val newP = if (oldP == VIEW_PID_B) VIEW_PID_A else VIEW_PID_B
+                                activeViewPid = newP
                                 viewCurX = safeOriginX; viewCurY = safeOriginY
                                 targetViewX = safeOriginX; targetViewY = safeOriginY
                                 lastSentViewFx = safeOriginX; lastSentViewFy = safeOriginY
-                                act = 3; ax = safeOriginX; ay = safeOriginY; bx = safeOriginX; by = safeOriginY
+                                act = 3; pidOut = oldP; newPidOut = newP
+                                ax = safeOriginX; ay = safeOriginY; bx = safeOriginX; by = safeOriginY
                                 lastPumpSendNs = nowNs
                                 waitNs = 30_000_000L
                             } else {
@@ -340,10 +361,10 @@ class FloatingOverlayService : Service() {
             }
 
             when (act) {
-                1 -> InputInjector.down(VIEW_PID, ax, ay)
-                2 -> InputInjector.move(VIEW_PID, ax, ay)
-                3 -> InputInjector.recenter(VIEW_PID, ax, ay, bx, by)
-                4 -> InputInjector.up(VIEW_PID, ax, ay)
+                1 -> InputInjector.down(pidOut, ax, ay)
+                2 -> InputInjector.move(pidOut, ax, ay)
+                3 -> InputInjector.swapView(pidOut, newPidOut, ax, ay, bx, by)
+                4 -> InputInjector.up(pidOut, ax, ay)
             }
 
             aimWakeLock.lock()
