@@ -677,8 +677,19 @@ class FloatingOverlayService : Service() {
                         val smoothBoost = 1.0f + (smoothLvl / 200f) * 0.35f
                         val scaleX = (vNode.sensX.coerceIn(0, 1000) / 100f) * 0.55f * smoothBoost * cachedDpiScale
                         val scaleY = (vNode.sensY.coerceIn(0, 1000) / 100f) * 0.55f * smoothBoost * cachedDpiScale
-                        targetViewX += dx * scaleX
-                        targetViewY += dy * scaleY
+
+                        val maxDelta = 35f * cachedDpiScale
+                        val magnitude = kotlin.math.hypot(dx, dy)
+                        var clampedDx = dx
+                        var clampedDy = dy
+                        if (magnitude > maxDelta && magnitude > 0f) {
+                            val factor = maxDelta / magnitude
+                            clampedDx *= factor
+                            clampedDy *= factor
+                        }
+
+                        targetViewX += clampedDx * scaleX
+                        targetViewY += clampedDy * scaleY
 
                         // High-speed 0ms instant lead (70%-100% immediate) + ultra-crisp micro-glide finish
                         if (smoothLvl == 0) {
