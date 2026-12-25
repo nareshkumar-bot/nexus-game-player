@@ -196,7 +196,7 @@ class FloatingOverlayService : Service() {
     private fun runAimEngineLoop() {
         runCatching { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_AUDIO) }
         while (aimEngineAlive) {
-            var act = 0 // 0=none, 1=down, 2=move, 3=manual-recenter, 4=up
+            var act = 0 // 0=none, 1=down, 2=move, 3=0ms-recenter, 4=up
             var ax = 0f; var ay = 0f; var bx = 0f; var by = 0f
             var waitNs = 16_000_000L
 
@@ -205,6 +205,9 @@ class FloatingOverlayService : Service() {
             lastPumpTickNs = nowNs
 
             val vNode = ActiveGameState.cachedNodes.firstOrNull { it.kind == "VIEW" }
+            val b = screenBounds()
+            val scrW = b.width().toFloat().coerceAtLeast(800f)
+            val scrH = b.height().toFloat().coerceAtLeast(480f)
 
             synchronized(aimLockObj) {
                 val active = isViewLocked && isOverlayVisible && editorOverlay == null && wantViewActive && vNode != null
@@ -218,23 +221,29 @@ class FloatingOverlayService : Service() {
                     needForceLift = false; needManualReset = false
                     waitNs = 40_000_000L
                 } else {
-                    val originX = vNode!!.x + 67f
-                    val originY = vNode.y + 67f
+                    // Full physical screen boundary runway (never crosses outside 0..W / 0..H!)
+                    val pad = 24f
+                    val minX = pad
+                    val maxX = (scrW - pad).coerceAtLeast(pad + 200f)
+                    val minY = pad
+                    val maxY = (scrH - pad).coerceAtLeast(pad + 200f)
+                    val safeOriginX = (vNode!!.x + 67f).coerceIn(minX + 20f, maxX - 20f)
+                    val safeOriginY = (vNode.y + 67f).coerceIn(minY + 20f, maxY - 20f)
 
                     if (needManualReset && viewDown) {
                         needManualReset = false
-                        viewCurX = originX; viewCurY = originY
-                        targetViewX = originX; targetViewY = originY
-                        lastSentViewFx = originX; lastSentViewFy = originY
-                        act = 3; ax = originX; ay = originY; bx = originX + 0.5f; by = originY
+                        viewCurX = safeOriginX; viewCurY = safeOriginY
+                        targetViewX = safeOriginX; targetViewY = safeOriginY
+                        lastSentViewFx = safeOriginX; lastSentViewFy = safeOriginY
+                        act = 3; ax = safeOriginX; ay = safeOriginY; bx = safeOriginX; by = safeOriginY
                         lastPumpSendNs = nowNs
                         waitNs = 4_000_000L
                     } else if (!viewDown) {
-                        viewCurX = originX; viewCurY = originY
-                        targetViewX = originX; targetViewY = originY
-                        lastSentViewFx = originX; lastSentViewFy = originY
+                        viewCurX = safeOriginX; viewCurY = safeOriginY
+                        targetViewX = safeOriginX; targetViewY = safeOriginY
+                        lastSentViewFx = safeOriginX; lastSentViewFy = safeOriginY
                         viewDown = true
-                        act = 1; ax = originX; ay = originY
+                        act = 1; ax = safeOriginX; ay = safeOriginY
                         lastPumpSendNs = nowNs
                         waitNs = 4_000_000L
                     } else {
@@ -277,8 +286,7 @@ class FloatingOverlayService : Service() {
                                 var stepX = pendingRemX * takeFrac
                                 var stepY = pendingRemY * takeFrac
 
-                                // Strict 15px * dpiScale per 4ms cap -> stays BELOW Free Fire touch-acceleration trigger WITHOUT any reset!
-                                val maxStep = 15f * cachedDpiScale
+                                val maxStep = 35f * cachedDpiScale
                                 val stepDist = kotlin.math.hypot(stepX.toDouble(), stepY.toDouble()).toFloat()
                                 if (stepDist > maxStep && stepDist > 0f) {
                                     val k = maxStep / stepDist
@@ -289,14 +297,23 @@ class FloatingOverlayService : Service() {
                                 pendingRemX -= stepX
                                 pendingRemY -= stepY
 
-                                // ZERO auto-reset: travel freely past screen boundaries with 0 stutter and 0 button interference
-                                viewCurX += stepX
-                                viewCurY += stepY
-                                targetViewX = viewCurX
-                                targetViewY = viewCurY
-                                lastSentViewFx = viewCurX
-                                lastSentViewFy = viewCurY
-                                act = 2; ax = viewCurX; ay = viewCurY
+                                val nextX = viewCurX + stepX
+                                val nextY = viewCurY + stepY
+
+                                // Only wrap when hitting actual screen edge -> 0ms sleep-free jump back to empty VIEW spot!
+                                if (nextX < minX || nextX > maxX || nextY < minY || nextY > maxY) {
+                                    val rx = (safeOriginX + stepX).coerceIn(minX, maxX)
+                                    val ry = (safeOriginY + stepY).coerceIn(minY, maxY)
+                                    viewCurX = rx; viewCurY = ry
+                                    targetViewX = rx; targetViewY = ry
+                                    lastSentViewFx = rx; lastSentViewFy = ry
+                                    act = 3; ax = safeOriginX; ay = safeOriginY; bx = rx; by = ry
+                                } else {
+                                    viewCurX = nextX; viewCurY = nextY
+                                    targetViewX = nextX; targetViewY = nextY
+                                    lastSentViewFx = nextX; lastSentViewFy = nextY
+                                    act = 2; ax = nextX; ay = nextY
+                                }
                                 lastPumpSendNs = nowNs
                                 waitNs = if (kotlin.math.hypot(pendingRemX.toDouble(), pendingRemY.toDouble()) >= 0.05 || hasRecoil) 3_500_000L else 25_000_000L
                             } else {
@@ -304,7 +321,19 @@ class FloatingOverlayService : Service() {
                             }
                         } else {
                             pendingRemX = 0f; pendingRemY = 0f
-                            waitNs = if (hasRecoil) 4_000_000L else 30_000_000L
+                            // Silent Edge Re-Arm: if paused near screen edge for 220ms (not firing), silently reset to VIEW spot
+                            val nearEdge = (viewCurX < minX + 180f || viewCurX > maxX - 180f || viewCurY < minY + 140f || viewCurY > maxY - 140f)
+                            val distFromOrigin = kotlin.math.hypot((viewCurX - safeOriginX).toDouble(), (viewCurY - safeOriginY).toDouble()).toFloat()
+                            if (!isFiring && !hasRecoil && nearEdge && distFromOrigin > 260f && (nowNs - lastPumpSendNs) >= 220_000_000L) {
+                                viewCurX = safeOriginX; viewCurY = safeOriginY
+                                targetViewX = safeOriginX; targetViewY = safeOriginY
+                                lastSentViewFx = safeOriginX; lastSentViewFy = safeOriginY
+                                act = 3; ax = safeOriginX; ay = safeOriginY; bx = safeOriginX; by = safeOriginY
+                                lastPumpSendNs = nowNs
+                                waitNs = 30_000_000L
+                            } else {
+                                waitNs = if (hasRecoil) 4_000_000L else 30_000_000L
+                            }
                         }
                     }
                 }

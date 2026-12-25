@@ -14,7 +14,7 @@ import java.net.Socket
 import java.util.concurrent.Executors
 
 object NexusTouchServer {
-    private const val PROTO = "PONG_V5"
+    private const val PROTO = "PONG_V6"
     @Volatile private var grabBinPath = ""
     @Volatile private var activeGrabProc: Process? = null
     private val pointers = java.util.TreeMap<Int, FloatArray>()
@@ -226,11 +226,11 @@ object NexusTouchServer {
     private fun handleRecenter(id: Int, cx: Float, cy: Float, nx: Float, ny: Float) {
         if (pointers.containsKey(id)) {
             handleUp(id)
-            SystemClock.sleep(2)
         }
         handleDown(id, cx, cy)
-        SystemClock.sleep(2)
-        handleMove(id, nx, ny)
+        if (nx != cx || ny != cy) {
+            handleMove(id, nx, ny)
+        }
     }
 
     @Synchronized
