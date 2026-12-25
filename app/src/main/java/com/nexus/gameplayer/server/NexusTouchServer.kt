@@ -14,11 +14,11 @@ import java.net.Socket
 import java.util.concurrent.Executors
 
 object NexusTouchServer {
-    private const val PROTO = "PONG_V4"
+    private const val PROTO = "PONG_V5"
     @Volatile private var grabBinPath = ""
     @Volatile private var activeGrabProc: Process? = null
     private val pointers = java.util.TreeMap<Int, FloatArray>()
-    private var lastMoveTime = 0L
+    private var lastEventTime = 0L
     private var downTime = 0L
     private var imInstance: Any? = null
     private var injectMethod: Method? = null
@@ -196,26 +196,30 @@ object NexusTouchServer {
         }
     }
 
+    private fun nextEventTime(): Long {
+        val now = SystemClock.uptimeMillis()
+        val t = if (now > lastEventTime) now else lastEventTime + 1L
+        lastEventTime = t
+        return t
+    }
+
     @Synchronized
     private fun handleDown(id: Int, x: Float, y: Float) {
         if (pointers.containsKey(id)) { handleMove(id, x, y); return }
         val wasEmpty = pointers.isEmpty()
         pointers[id] = floatArrayOf(x, y)
-        val now = SystemClock.uptimeMillis()
-        if (wasEmpty) downTime = now
+        val t = nextEventTime()
+        if (wasEmpty) downTime = t
         val idx = pointers.keys.indexOf(id)
         val action = if (wasEmpty) MotionEvent.ACTION_DOWN else MotionEvent.ACTION_POINTER_DOWN or (idx shl MotionEvent.ACTION_POINTER_INDEX_SHIFT)
-        dispatch(action, now)
+        dispatch(action, t)
     }
 
     @Synchronized
     private fun handleMove(id: Int, x: Float, y: Float) {
         val pt = pointers[id] ?: return
         pt[0] = x; pt[1] = y
-        val now = SystemClock.uptimeMillis()
-        val t = if (now <= lastMoveTime) lastMoveTime + 1L else now
-        lastMoveTime = t
-        dispatch(MotionEvent.ACTION_MOVE, t)
+        dispatch(MotionEvent.ACTION_MOVE, nextEventTime())
     }
 
     @Synchronized
@@ -233,9 +237,9 @@ object NexusTouchServer {
     private fun handleUp(id: Int) {
         val idx = pointers.keys.indexOf(id)
         if (idx < 0) return
-        val now = SystemClock.uptimeMillis()
+        val t = nextEventTime()
         val action = if (pointers.size == 1) MotionEvent.ACTION_UP else MotionEvent.ACTION_POINTER_UP or (idx shl MotionEvent.ACTION_POINTER_INDEX_SHIFT)
-        dispatch(action, now)
+        dispatch(action, t)
         pointers.remove(id)
     }
 

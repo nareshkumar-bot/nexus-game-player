@@ -69,6 +69,18 @@ class FloatingOverlayService : Service() {
     private val heldKeys = ConcurrentHashMap.newKeySet<String>()
     private var timerSec = 0
     private val VIEW_PID = 14
+    private val aimWakeLock = java.util.concurrent.locks.ReentrantLock()
+    private val aimWakeCond = aimWakeLock.newCondition()
+    @Volatile private var aimSignaled = false
+    @Volatile private var aimEngineAlive = false
+    private var aimEngineThread: Thread? = null
+    private var pendingRemX = 0f
+    private var pendingRemY = 0f
+    private var wantViewActive = false
+    private var needForceLift = false
+    private var needManualReset = false
+    private var lastPumpSendNs = 0L
+    private var lastPumpTickNs = 0L
     private var viewDown = false
     private var viewCurX = 0f
     private var viewCurY = 0f
@@ -94,7 +106,7 @@ class FloatingOverlayService : Service() {
     private fun allocPid(key: String): Int {
         keyPointerMap[key]?.let { return it }
         val used = keyPointerMap.values.toSet()
-        for (id in 3..15) {
+        for (id in 3..12) {
             if (id !in used) { keyPointerMap[key] = id; return id }
         }
         return 3 + (abs(key.hashCode()) % 13)
@@ -142,23 +154,31 @@ class FloatingOverlayService : Service() {
     @Volatile private var lastRightClickMs = 0L
     private val toggledHoldKeys = ConcurrentHashMap<String, Pair<Int, Pair<Float, Float>>>()
 
+    private fun signalAimEngine() {
+        aimWakeLock.lock()
+        try {
+            aimSignaled = true
+            aimWakeCond.signal()
+        } finally {
+            aimWakeLock.unlock()
+        }
+    }
+
     private fun ensureViewFingerDown() {
-        if (viewDown) return
-        val vNode = ActiveGameState.cachedNodes.firstOrNull { it.kind == "VIEW" } ?: return
-        val cx = vNode.x + 67f; val cy = vNode.y + 67f
-        viewCurX = cx; viewCurY = cy; targetViewX = cx; targetViewY = cy; viewDown = true
-        lastSentViewX = cx.toInt(); lastSentViewY = cy.toInt()
-        InputInjector.down(VIEW_PID, cx, cy)
+        synchronized(aimLockObj) {
+            wantViewActive = true
+            needForceLift = false
+        }
+        startAimLoop()
+        signalAimEngine()
     }
 
     private fun resetViewFinger() {
-        synchronized(aimLockObj) { rawAccX = 0f; rawAccY = 0f }
-        euroDx = 0f; euroDy = 0f
-        if (viewDown) {
-            viewDown = false
-            InputInjector.up(VIEW_PID, viewCurX, viewCurY)
+        synchronized(aimLockObj) {
+            pendingRemX = 0f; pendingRemY = 0f
+            needManualReset = true
         }
-        if (isViewLocked) ensureViewFingerDown()
+        signalAimEngine()
     }
 
     private fun resetJoystickFinger() {
@@ -170,100 +190,192 @@ class FloatingOverlayService : Service() {
     }
 
     private val aimFrameCallback = object : Choreographer.FrameCallback {
-        override fun doFrame(frameTimeNanos: Long) {
-            if (!aimLoopRunning || !isViewLocked || !isOverlayVisible || editorOverlay != null) {
-                aimLoopRunning = false
-                hsActive = false
-                recoilActive = false
-                return
-            }
-            val dtSec = if (lastFrameNs == 0L) 0.0083f else ((frameTimeNanos - lastFrameNs) / 1_000_000_000f).coerceIn(0.002f, 0.025f)
-            lastFrameNs = frameTimeNanos
+        override fun doFrame(frameTimeNanos: Long) { /* Replaced by dedicated 0ms single-thread aimEngineThread */ }
+    }
+
+    private fun runAimEngineLoop() {
+        runCatching { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_AUDIO) }
+        while (aimEngineAlive) {
+            var act = 0 // 0=none, 1=down, 2=move, 3=recenter, 4=up
+            var ax = 0f; var ay = 0f; var bx = 0f; var by = 0f
+            var waitNs = 16_000_000L
+
+            val nowNs = System.nanoTime()
+            val dtSec = if (lastPumpTickNs == 0L) 0.004f else ((nowNs - lastPumpTickNs) / 1_000_000_000f).coerceIn(0.001f, 0.020f)
+            lastPumpTickNs = nowNs
 
             val vNode = ActiveGameState.cachedNodes.firstOrNull { it.kind == "VIEW" }
-            if (vNode != null) {
-                var doDown = false; var downX = 0f; var downY = 0f
-                var sendMove = false; var sendX = 0f; var sendY = 0f
+            val b = screenBounds()
+            val scrW = b.width().toFloat().coerceAtLeast(800f)
+            val scrH = b.height().toFloat().coerceAtLeast(480f)
 
-                synchronized(aimLockObj) {
-                    val cx = vNode.x + 67f; val cy = vNode.y + 67f
-                    if (!viewDown) {
-                        viewCurX = cx; viewCurY = cy
-                        targetViewX = cx; targetViewY = cy
-                        lastSentViewFx = cx; lastSentViewFy = cy
-                        viewDown = true
-                        doDown = true; downX = cx; downY = cy
+            synchronized(aimLockObj) {
+                val active = isViewLocked && isOverlayVisible && editorOverlay == null && wantViewActive && vNode != null
+                if (!active || needForceLift) {
+                    if (viewDown) {
+                        act = 4; ax = viewCurX; ay = viewCurY
+                        viewDown = false
                     }
+                    pendingRemX = 0f; pendingRemY = 0f
+                    recoilActive = false; hsActive = false
+                    needForceLift = false; needManualReset = false
+                    waitNs = 40_000_000L
+                } else {
+                    val rawCx = vNode!!.x + 67f
+                    val rawCy = vNode.y + 67f
+                    // Keep safe-box strictly inside empty look area (never left joystick, never screen edges)
+                    val safeCx = rawCx.coerceIn(scrW * 0.34f, scrW * 0.90f)
+                    val safeCy = rawCy.coerceIn(scrH * 0.16f, scrH * 0.84f)
+                    val boxRx = (if (isFiring) 320f else 170f) * cachedDpiScale
+                    val boxRy = (if (isFiring) 300f else 150f) * cachedDpiScale
+                    val minX = (safeCx - boxRx).coerceAtLeast(scrW * 0.28f)
+                    val maxX = (safeCx + boxRx).coerceAtMost(scrW * 0.94f)
+                    val minY = (safeCy - boxRy).coerceAtLeast(scrH * 0.10f)
+                    val maxY = (safeCy + boxRy).coerceAtMost(scrH * 0.90f)
 
-                    // NEVER auto-lifts or resets VIEW_PID while locked (zero fire/joystick/random button glitch!)
-                    val hasRecoil = recoilActive && cachedRecoilSpeed > 0 && (cachedRecoilVal != 0 || cachedRecoilX != 0)
-                    if (hasRecoil) {
-                        val baseSpd = cachedRecoilSpeed * 6.5f * cachedDpiScale
-                        var stepX = (cachedRecoilX / 100f) * baseSpd * dtSec
-                        var stepY = -(cachedRecoilVal / 100f) * baseSpd * dtSec
-                        val stepMag = kotlin.math.hypot(stepX.toDouble(), stepY.toDouble()).toFloat()
-                        if (cachedRecoilLimit > 0 && stepMag > 0.01f) {
-                            val limitPx = cachedRecoilLimit * 3.5f * cachedDpiScale
-                            val rem = limitPx - recoilDraggedPx
-                            if (rem <= 0.2f) {
-                                stepX = 0f; stepY = 0f
-                            } else if (stepMag > rem) {
-                                val frac = rem / stepMag
-                                stepX *= frac; stepY *= frac
+                    if (needManualReset && viewDown) {
+                        needManualReset = false
+                        viewCurX = safeCx; viewCurY = safeCy
+                        targetViewX = safeCx; targetViewY = safeCy
+                        lastSentViewFx = safeCx; lastSentViewFy = safeCy
+                        act = 3; ax = safeCx; ay = safeCy; bx = safeCx + 0.5f; by = safeCy
+                        lastPumpSendNs = nowNs
+                        waitNs = 4_000_000L
+                    } else if (!viewDown) {
+                        viewCurX = safeCx; viewCurY = safeCy
+                        targetViewX = safeCx; targetViewY = safeCy
+                        lastSentViewFx = safeCx; lastSentViewFy = safeCy
+                        viewDown = true
+                        act = 1; ax = safeCx; ay = safeCy
+                        lastPumpSendNs = nowNs
+                        waitNs = 4_000_000L
+                    } else {
+                        // 1. Unified Recoil & Auto Drag
+                        val hasRecoil = recoilActive && cachedRecoilSpeed > 0 && (cachedRecoilVal != 0 || cachedRecoilX != 0)
+                        if (hasRecoil) {
+                            val baseSpd = cachedRecoilSpeed * 6.5f * cachedDpiScale
+                            var rX = (cachedRecoilX / 100f) * baseSpd * dtSec
+                            var rY = -(cachedRecoilVal / 100f) * baseSpd * dtSec
+                            val rMag = kotlin.math.hypot(rX.toDouble(), rY.toDouble()).toFloat()
+                            if (cachedRecoilLimit > 0 && rMag > 0.01f) {
+                                val limitPx = cachedRecoilLimit * 3.5f * cachedDpiScale
+                                val rem = limitPx - recoilDraggedPx
+                                if (rem <= 0.2f) {
+                                    rX = 0f; rY = 0f
+                                } else if (rMag > rem) {
+                                    val frac = rem / rMag
+                                    rX *= frac; rY *= frac
+                                }
+                            }
+                            val applied = kotlin.math.hypot(rX.toDouble(), rY.toDouble()).toFloat()
+                            if (applied > 0.01f) {
+                                pendingRemX += rX
+                                pendingRemY += rY
+                                recoilDraggedPx += applied
                             }
                         }
-                        val appliedMag = kotlin.math.hypot(stepX.toDouble(), stepY.toDouble()).toFloat()
-                        if (appliedMag > 0.01f) {
-                            viewCurX += stepX; targetViewX += stepX
-                            viewCurY += stepY; targetViewY += stepY
-                            recoilDraggedPx += appliedMag
-                        }
-                    }
 
-                    // Fast & Silky High-Frequency Smooth Finish (zero sluggish tail)
-                    val smoothLvl = cachedSmoothSens.coerceIn(0, 200)
-                    val remX = targetViewX - viewCurX
-                    val remY = targetViewY - viewCurY
-                    val remDist = kotlin.math.hypot(remX.toDouble(), remY.toDouble()).toFloat()
-                    if (remDist > 0.02f) {
-                        if (smoothLvl == 0 || remDist < 0.12f) {
-                            viewCurX = targetViewX; viewCurY = targetViewY
+                        val remDist = kotlin.math.hypot(pendingRemX.toDouble(), pendingRemY.toDouble()).toFloat()
+                        if (remDist >= 0.05f) {
+                            val elapsedNs = nowNs - lastPumpSendNs
+                            val pacingNs = 4_000_000L // Strict 250Hz (4ms) pacing -> zero dt=0ms spikes
+                            if (elapsedNs >= pacingNs) {
+                                val smoothLvl = cachedSmoothSens.coerceIn(0, 200)
+                                // Smooth 0 = 100% immediate raw; Smooth 1..200 = silky 0ms instant-lead glide (zero sensitivity change!)
+                                val takeFrac = if (smoothLvl == 0 || remDist < 0.30f) {
+                                    1.0f
+                                } else {
+                                    (1.0f - (smoothLvl / 200f) * 0.45f).coerceIn(0.55f, 1.0f)
+                                }
+                                var stepX = pendingRemX * takeFrac
+                                var stepY = pendingRemY * takeFrac
+
+                                // GG Anti-Acceleration Ceiling: <= 18px*dpiScale per 4ms stays strictly BELOW Free Fire's accel trigger!
+                                // Excess distance stays in pendingRemX/Y and finishes on the very next 4ms ticks (100% 1:1 distance preserved!)
+                                val maxStep = 18f * cachedDpiScale
+                                val stepDist = kotlin.math.hypot(stepX.toDouble(), stepY.toDouble()).toFloat()
+                                if (stepDist > maxStep && stepDist > 0f) {
+                                    val k = maxStep / stepDist
+                                    stepX *= k
+                                    stepY *= k
+                                }
+
+                                pendingRemX -= stepX
+                                pendingRemY -= stepY
+
+                                val nextX = viewCurX + stepX
+                                val nextY = viewCurY + stepY
+
+                                // Empty-Zone Safe-Box Atomic Recenter: keeps touch session fresh like a real thumb, NEVER hits HUD buttons!
+                                if (nextX < minX || nextX > maxX || nextY < minY || nextY > maxY) {
+                                    val rx = (safeCx + stepX).coerceIn(minX, maxX)
+                                    val ry = (safeCy + stepY).coerceIn(minY, maxY)
+                                    viewCurX = rx; viewCurY = ry
+                                    targetViewX = rx; targetViewY = ry
+                                    lastSentViewFx = rx; lastSentViewFy = ry
+                                    act = 3; ax = safeCx; ay = safeCy; bx = rx; by = ry
+                                } else {
+                                    viewCurX = nextX; viewCurY = nextY
+                                    targetViewX = nextX; targetViewY = nextY
+                                    lastSentViewFx = nextX; lastSentViewFy = nextY
+                                    act = 2; ax = nextX; ay = nextY
+                                }
+                                lastPumpSendNs = nowNs
+                                waitNs = if (kotlin.math.hypot(pendingRemX.toDouble(), pendingRemY.toDouble()) >= 0.05 || hasRecoil) 3_500_000L else 25_000_000L
+                            } else {
+                                waitNs = (pacingNs - elapsedNs).coerceIn(300_000L, 4_000_000L)
+                            }
                         } else {
-                            val cutoff = (280f - smoothLvl * 0.55f).coerceIn(160f, 280f)
-                            val blend = (1.0 - kotlin.math.exp((-dtSec * cutoff).toDouble())).toFloat().coerceIn(0.55f, 0.98f)
-                            viewCurX += remX * blend
-                            viewCurY += remY * blend
+                            pendingRemX = 0f; pendingRemY = 0f
+                            waitNs = if (hasRecoil) 4_000_000L else 30_000_000L
                         }
-                    }
-
-                    if (lastSentViewFx.isNaN() || lastSentViewFy.isNaN() ||
-                        abs(viewCurX - lastSentViewFx) >= 0.04f || abs(viewCurY - lastSentViewFy) >= 0.04f
-                    ) {
-                        lastSentViewFx = viewCurX; lastSentViewFy = viewCurY
-                        sendMove = true; sendX = viewCurX; sendY = viewCurY
                     }
                 }
-
-                if (doDown) InputInjector.down(VIEW_PID, downX, downY)
-                if (sendMove) InputInjector.move(VIEW_PID, sendX, sendY)
             }
-            Choreographer.getInstance().postFrameCallback(this)
+
+            // Single-threaded sequential dispatch (zero race conditions!)
+            when (act) {
+                1 -> InputInjector.down(VIEW_PID, ax, ay)
+                2 -> InputInjector.move(VIEW_PID, ax, ay)
+                3 -> InputInjector.recenter(VIEW_PID, ax, ay, bx, by)
+                4 -> InputInjector.up(VIEW_PID, ax, ay)
+            }
+
+            aimWakeLock.lock()
+            try {
+                if (!aimSignaled) {
+                    aimWakeCond.awaitNanos(waitNs)
+                }
+                aimSignaled = false
+            } catch (_: InterruptedException) {
+            } finally {
+                aimWakeLock.unlock()
+            }
         }
     }
 
     private fun startAimLoop() {
-        handler.post {
-            if (!aimLoopRunning) {
-                aimLoopRunning = true
-                lastFrameNs = 0L
-                Choreographer.getInstance().postFrameCallback(aimFrameCallback)
+        aimLoopRunning = true
+        if (!aimEngineAlive || aimEngineThread?.isAlive != true) {
+            aimEngineAlive = true
+            lastPumpTickNs = 0L
+            aimEngineThread = Thread({ runAimEngineLoop() }, "NexusAimEngine").apply {
+                isDaemon = true
+                start()
             }
         }
+        signalAimEngine()
     }
 
     private fun stopAimLoop() {
         aimLoopRunning = false
-        handler.post { Choreographer.getInstance().removeFrameCallback(aimFrameCallback) }
+        synchronized(aimLockObj) {
+            wantViewActive = false
+            needForceLift = true
+            pendingRemX = 0f; pendingRemY = 0f
+            recoilActive = false; hsActive = false
+        }
+        signalAimEngine()
     }
     @Volatile private var cachedMouseSens = 1.5f
     @Volatile private var cachedPollMs = 4L
@@ -626,8 +738,7 @@ class FloatingOverlayService : Service() {
             },
             onMouseMove = { rawDx, rawDy ->
                 val nowMs = System.currentTimeMillis()
-                // Ignore isolated 1px optical sleep pulse after 1.5s stillness
-                if (nowMs - lastRealMouseMs > 1500L && abs(rawDx) <= 1 && abs(rawDy) <= 1) {
+                if (nowMs - lastRealMouseMs > 1500L && kotlin.math.abs(rawDx) <= 1 && kotlin.math.abs(rawDy) <= 1) {
                     return@startInputListener
                 }
                 lastRealMouseMs = nowMs
@@ -637,8 +748,8 @@ class FloatingOverlayService : Service() {
                 val b = screenBounds()
 
                 if (!isViewLocked) {
-                    // Separate, 100% Fixed 1:1 Mouse Pointer Speed
-                    if (abs(dx) > 1200f || abs(dy) > 1200f) return@startInputListener
+                    // Separate, 100% Fixed 1:1 Mouse Pointer Speed (independent of View & Smoothness)
+                    if (kotlin.math.abs(dx) > 1200f || kotlin.math.abs(dy) > 1200f) return@startInputListener
                     if (nowMs - lastRightClickMs < 25L) return@startInputListener
                     val ptrScale = cachedPointerSpeed.coerceIn(10, 300) / 100f
                     val dexSafeY = if (activeDisplayId != Display.DEFAULT_DISPLAY) 64f else 0f
@@ -654,63 +765,18 @@ class FloatingOverlayService : Service() {
                     }
                     cursorView?.postInvalidate()
                 } else {
-                    // 0ms Ultra-Fast + Buttery Smooth 1:1 Aim (ZERO auto-reset, 333Hz anti-spike pacing)
-                    if (abs(dx) > 2000f || abs(dy) > 2000f) return@startInputListener
+                    // Pure 1:1 Linear Accumulation -> Instant 0ms Wake to Single-Thread GG Aim Engine
+                    if (kotlin.math.abs(dx) > 2000f || kotlin.math.abs(dy) > 2000f) return@startInputListener
                     val vNode = ActiveGameState.cachedNodes.firstOrNull { it.kind == "VIEW" } ?: return@startInputListener
-                    var doDown = false; var downX = 0f; var downY = 0f
-                    var doMove = false; var moveX = 0f; var moveY = 0f
-                    val nowNs = System.nanoTime()
-
+                    val scaleX = (vNode.sensX.coerceIn(0, 1000) / 100f) * 0.55f * cachedDpiScale
+                    val scaleY = (vNode.sensY.coerceIn(0, 1000) / 100f) * 0.55f * cachedDpiScale
                     synchronized(aimLockObj) {
-                        lastAimInputMs = nowMs
-                        val cx = vNode.x + 67f; val cy = vNode.y + 67f
-                        if (!viewDown) {
-                            viewCurX = cx; viewCurY = cy
-                            targetViewX = cx; targetViewY = cy
-                            lastSentViewFx = cx; lastSentViewFy = cy
-                            viewDown = true
-                            doDown = true; downX = cx; downY = cy
-                        }
-
-                        // Constant linear responsiveness boost from Smooth (identical at slow & fast speeds)
-                        val smoothLvl = cachedSmoothSens.coerceIn(0, 200)
-                        val smoothBoost = 1.0f + (smoothLvl / 200f) * 0.35f
-                        val scaleX = (vNode.sensX.coerceIn(0, 1000) / 100f) * 0.55f * smoothBoost * cachedDpiScale
-                        val scaleY = (vNode.sensY.coerceIn(0, 1000) / 100f) * 0.55f * smoothBoost * cachedDpiScale
-
-                        val maxDelta = 35f * cachedDpiScale
-                        val magnitude = kotlin.math.hypot(dx, dy)
-                        var clampedDx = dx
-                        var clampedDy = dy
-                        if (magnitude > maxDelta && magnitude > 0f) {
-                            val factor = maxDelta / magnitude
-                            clampedDx *= factor
-                            clampedDy *= factor
-                        }
-
-                        targetViewX += clampedDx * scaleX
-                        targetViewY += clampedDy * scaleY
-
-                        // High-speed 0ms instant lead (70%-100% immediate) + ultra-crisp micro-glide finish
-                        if (smoothLvl == 0) {
-                            viewCurX = targetViewX
-                            viewCurY = targetViewY
-                        } else {
-                            val instantFrac = (1.0f - (smoothLvl / 200f) * 0.30f).coerceIn(0.70f, 1.0f)
-                            viewCurX += (targetViewX - viewCurX) * instantFrac
-                            viewCurY += (targetViewY - viewCurY) * instantFrac
-                        }
-
-                        // 3ms pacing (333Hz) -> ultra-snappy & smooth while still blocking dt=0ms spikes
-                        if (doDown || (nowNs - lastDirectMoveNs) >= 3_000_000L) {
-                            lastDirectMoveNs = nowNs
-                            lastSentViewFx = viewCurX
-                            lastSentViewFy = viewCurY
-                            doMove = true; moveX = viewCurX; moveY = viewCurY
-                        }
+                        wantViewActive = true
+                        needForceLift = false
+                        pendingRemX += dx * scaleX
+                        pendingRemY += dy * scaleY
                     }
-                    if (doDown) InputInjector.down(VIEW_PID, downX, downY)
-                    if (doMove) InputInjector.move(VIEW_PID, moveX, moveY)
+                    signalAimEngine()
                 }
             },
             onMouseWheel = { delta ->
@@ -724,21 +790,23 @@ class FloatingOverlayService : Service() {
 
     private fun toggleMouseLock() {
         isViewLocked = !isViewLocked
-        synchronized(aimLockObj) { rawAccX = 0f; rawAccY = 0f }
-        euroDx = 0f; euroDy = 0f; smoothDx = 0f; smoothDy = 0f; pendDx = 0f; pendDy = 0f
+        synchronized(aimLockObj) {
+            rawAccX = 0f; rawAccY = 0f
+            pendingRemX = 0f; pendingRemY = 0f
+            if (isViewLocked) {
+                wantViewActive = true
+                needForceLift = false
+            } else {
+                isFiring = false; hsActive = false; recoilActive = false
+                wantViewActive = false
+                needForceLift = true
+            }
+        }
         if (isViewLocked) {
             loadCachedSettings()
-            ensureViewFingerDown()
-            targetViewX = viewCurX; targetViewY = viewCurY
-            lastSentViewFx = viewCurX; lastSentViewFy = viewCurY
             startAimLoop()
         } else {
-            isFiring = false; hsActive = false; recoilActive = false
             stopAimLoop()
-            if (viewDown) {
-                viewDown = false
-                InputInjector.up(VIEW_PID, viewCurX, viewCurY)
-            }
         }
         handler.post {
             if (!isViewLocked) {
@@ -787,15 +855,14 @@ class FloatingOverlayService : Service() {
                     }
                 }
                 val applied = kotlin.math.hypot(fx.toDouble(), fy.toDouble()).toFloat()
-                if (applied > 0.01f && viewDown) {
-                    viewCurX += fx; targetViewX += fx
-                    viewCurY += fy; targetViewY += fy
+                if (applied > 0.01f) {
+                    pendingRemX += fx
+                    pendingRemY += fy
                     recoilDraggedPx += applied
-                    lastSentViewFx = viewCurX; lastSentViewFy = viewCurY
-                    immX = viewCurX; immY = viewCurY; doImm = true
+                    doImm = true
                 }
             }
-            if (doImm) InputInjector.move(VIEW_PID, immX, immY)
+            if (doImm) signalAimEngine()
             startAimLoop()
         }
 
