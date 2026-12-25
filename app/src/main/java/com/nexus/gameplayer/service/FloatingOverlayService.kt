@@ -197,7 +197,6 @@ class FloatingOverlayService : Service() {
                     val hasRecoil = recoilActive && cachedRecoilSpeed > 0 && (cachedRecoilVal != 0 || cachedRecoilX != 0)
 
                     // Clean Idle Lift: After 95ms stillness (and NOT firing/dragging), lift finger 1 cleanly.
-                    // Never resets mid-drag or mid-fire (zero Fire/WASD stick), AND wipes Free Fire's touch-acceleration latch!
                     if (!hasMove && !hasRecoil && !isFiring) {
                         if (viewDown && (nowMs - lastAimInputMs) >= 95L) {
                             liftX = viewCurX; liftY = viewCurY
@@ -249,7 +248,7 @@ class FloatingOverlayService : Service() {
                             }
                         }
 
-                        // 3. Smooth Interpolation + Anti-Acceleration Velocity Cap (100% distance preserved, blocks game accel latch!)
+                        // 3. Smooth Interpolation + Anti-Acceleration Velocity Cap
                         val smoothLvl = cachedSmoothSens.coerceIn(0, 200)
                         val remX = targetViewX - viewCurX
                         val remY = targetViewY - viewCurY
@@ -265,7 +264,6 @@ class FloatingOverlayService : Service() {
                                 moveX = remX * blend
                                 moveY = remY * blend
                             }
-                            // Velocity guard: keeps per-event speed below Free Fire's acceleration trigger while carrying over 100% of remaining pixels!
                             val stepDist = kotlin.math.hypot(moveX.toDouble(), moveY.toDouble()).toFloat()
                             val maxFrameStep = (42f * cachedDpiScale) * (dtSec / 0.0083f).coerceIn(0.6f, 2.2f)
                             if (stepDist > maxFrameStep) {
@@ -796,108 +794,6 @@ class FloatingOverlayService : Service() {
                 }
             }
             if (doImm) InputInjector.move(1, immX, immY)
-            startAimLoop()
-        }
-
-        if (!isViewLocked) {
-                    if (abs(dx) > 1200f || abs(dy) > 1200f) return@startInputListener
-                    if (nowMs - lastRightClickMs < 25L) return@startInputListener
-                    val smoothBoost = 0.65f + (cachedSmoothSens.coerceIn(0, 200) / 100f) * 1.15f
-                    val dexSafeY = if (activeDisplayId != Display.DEFAULT_DISPLAY) 64f else 0f
-                    synchronized(cursorLockObj) {
-                        cursorTargetX = (cursorTargetX + dx * smoothBoost).coerceIn(0f, b.width().toFloat())
-                        cursorTargetY = (cursorTargetY + dy * smoothBoost).coerceIn(0f, (b.height() - dexSafeY).coerceAtLeast(100f))
-                    }
-                    kickCursorLoop()
-                } else {
-                    if (abs(dx) > 2000f || abs(dy) > 2000f) return@startInputListener
-                    synchronized(aimLockObj) {
-                        rawAccX += dx
-                        rawAccY += dy
-                    }
-                }
-            },
-            onMouseWheel = { delta ->
-                if (editorOverlay != null) return@startInputListener
-                val sc = ActiveGameState.cachedNodes.firstOrNull { it.kind == "SCROLL" } ?: return@startInputListener
-                InputInjector.injectSwipe(sc.x + 67f, sc.y + 67f, sc.x + 67f, sc.y + 67f + if (delta > 0) -140f else 140f, 80)
-            },
-            onStatus = { }
-        )
-    }
-
-    private fun toggleMouseLock() {
-        isViewLocked = !isViewLocked
-        synchronized(aimLockObj) { rawAccX = 0f; rawAccY = 0f }
-        euroDx = 0f; euroDy = 0f; smoothDx = 0f; smoothDy = 0f; pendDx = 0f; pendDy = 0f
-        if (isViewLocked) {
-            loadCachedSettings()
-            ensureViewFingerDown()
-            targetViewX = viewCurX; targetViewY = viewCurY
-            lastSentViewFx = viewCurX; lastSentViewFy = viewCurY
-            startAimLoop()
-        } else {
-            isFiring = false; hsActive = false; recoilActive = false
-            stopAimLoop()
-            if (viewDown) {
-                viewDown = false
-                InputInjector.up(1, viewCurX, viewCurY)
-            }
-        }
-        handler.post {
-            if (!isViewLocked) {
-                val b = screenBounds()
-                cursorX = b.width() / 2f; cursorY = b.height() / 2f
-                synchronized(cursorLockObj) { cursorTargetX = cursorX; cursorTargetY = cursorY }
-                cursorView?.invalidate()
-            }
-            cursorView?.visibility = if (isViewLocked) View.GONE else View.VISIBLE
-            if (isViewLocked) {
-                if (lockBadge == null) {
-                    val tv = TextView(this).apply { text = " 🎯 AIM LOCK ON "; textSize = 10f; setTextColor(Color.WHITE); setBackgroundColor(Color.parseColor("#CC7C3AED")) }
-                    lockBadge = tv
-                    safeAddView(tv, WindowManager.LayoutParams(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE, PixelFormat.TRANSLUCENT).apply { gravity = Gravity.TOP or Gravity.END; x = 18; y = 16 })
-                }
-            } else {
-                lockBadge?.let { runCatching { wm.removeView(it) } }; lockBadge = null
-            }
-        }
-    }
-
-    private fun handleKeyDown(keyName: String) {
-        val nodes = ActiveGameState.cachedNodes
-        val viewNode = nodes.firstOrNull { it.kind == "VIEW" }
-        if (viewNode != null && keysMatch(viewNode.label, keyName)) { toggleMouseLock(); return }
-        if (viewNode != null && viewNode.resetViewKey != "Empty" && keysMatch(viewNode.resetViewKey, keyName)) { resetViewFinger(); return }
-
-        // Auto Headshot Trigger: ONLY active when View Lock is ON — 0ms INSTANT drag on EVERY press + smooth long press!
-        if (isViewLocked && cachedHsKey != "Empty" && keysMatch(cachedHsKey, keyName) && cachedHsSpeed > 0 && viewNode != null) {
-            ensureViewFingerDown()
-            var immX = 0f; var immY = 0f; var doImm = false
-            synchronized(aimLockObj) {
-                hsDraggedPx = 0f
-                hsActive = true
-                var firstStep = (cachedHsSpeed * 0.055f * cachedDpiScale).coerceAtLeast(2.5f)
-                if (cachedHsLimit > 0) {
-                    val limitPx = cachedHsLimit * 3.5f * cachedDpiScale
-                    firstStep = firstStep.coerceAtMost(limitPx)
-                }
-                if (firstStep > 0f && viewDown) {
-                    viewCurY -= firstStep
-                    targetViewY -= firstStep
-                    hsDraggedPx += firstStep
-                    lastSentViewFy = viewCurY
-                    immX = viewCurX; immY = viewCurY; doImm = true
-                }
-            }
-            if (doImm) InputInjector.move(1, immX, immY)
-            startAimLoop()
-        }
-
-        // Recoil Trigger: ONLY active when View Lock is ON
-        if (isViewLocked && cachedRecoilKey != "Empty" && keysMatch(cachedRecoilKey, keyName) && cachedRecoilVal != 0 && viewNode != null) {
-            recoilActive = true
-            ensureViewFingerDown()
             startAimLoop()
         }
 
