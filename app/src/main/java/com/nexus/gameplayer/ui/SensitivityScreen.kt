@@ -33,10 +33,10 @@ fun SensitivityScreen() {
     val glass = LocalNexusGlass.current
 
     var smooth by remember { mutableIntStateOf(OverlayPrefs.getSmoothSens(ctx)) }
-    var hsSpeed by remember { mutableIntStateOf(OverlayPrefs.getHsSpeed(ctx)) }
-    var hsLimit by remember { mutableIntStateOf(OverlayPrefs.getHsLimit(ctx)) }
-    var recoil by remember { mutableIntStateOf(OverlayPrefs.getRecoilStrength(ctx)) }
-    val hsKey = remember { OverlayPrefs.getHsKey(ctx) }
+    var recoilY by remember { mutableIntStateOf(OverlayPrefs.getRecoilStrength(ctx)) }
+    var recoilX by remember { mutableIntStateOf(OverlayPrefs.getRecoilX(ctx)) }
+    var recoilSpeed by remember { mutableIntStateOf(OverlayPrefs.getRecoilSpeed(ctx)) }
+    var recoilLimit by remember { mutableIntStateOf(OverlayPrefs.getRecoilLimit(ctx)) }
     val recKey = remember { OverlayPrefs.getRecoilKey(ctx) }
 
     Column(
@@ -60,21 +60,22 @@ fun SensitivityScreen() {
             Spacer(Modifier.width(12.dp))
             Column {
                 Text("SENSITIVITY PRO", color = glass.textPrimary, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold)
-                Text("Type numbers directly or slide • Bind keys in Floating Sensitivity", color = glass.textSecondary, fontSize = 11.sp)
+                Text("Bind trigger key inside game via Floating Sensitivity", color = glass.textSecondary, fontSize = 11.sp)
             }
         }
 
         Spacer(Modifier.height(14.dp))
 
+        // Option 1: Ultra Smooth Mouse
         GlassCard(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.Bolt, null, tint = glass.accent, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("ULTRA SMOOTH MOUSE (0 - 200)", color = glass.accent, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                    Text("1. ULTRA SMOOTH MOUSE (0 - 200)", color = glass.accent, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
                 }
                 Spacer(Modifier.height(8.dp))
-                EditableSensSlider("Smoothness & Speed", smooth, 0, 200) {
+                EditableSensSlider("Mouse Smoothness", smooth, 0, 200) {
                     smooth = it; OverlayPrefs.setSmoothSens(ctx, it)
                 }
             }
@@ -82,40 +83,37 @@ fun SensitivityScreen() {
 
         Spacer(Modifier.height(14.dp))
 
+        // Option 2: Recoil & Auto Drag (Up/Down + Left/Right + Speed + Limit)
         GlassCard(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.GpsFixed, null, tint = glass.accent, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("AUTO HEADSHOT (AIM LOCK ONLY)", color = glass.accent, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                        Text("2. RECOIL & AUTO DRAG", color = glass.accent, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
                     }
-                    Text("Key: $hsKey", color = glass.textSecondary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                }
-                Spacer(Modifier.height(8.dp))
-                EditableSensSlider("Drag Speed (0-1500)", hsSpeed, 0, 1500) {
-                    hsSpeed = it; OverlayPrefs.setHsSpeed(ctx, it)
-                }
-                EditableSensSlider("Drag Limit (0 = Unlimited • Max 1500)", hsLimit, 0, 1500) {
-                    hsLimit = it; OverlayPrefs.setHsLimit(ctx, it)
-                }
-            }
-        }
-
-        Spacer(Modifier.height(14.dp))
-
-        GlassCard(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("RECOIL CONTROL (-100 TO +100)", color = glass.accent, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
                     Text("Key: $recKey", color = glass.textSecondary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 }
                 Spacer(Modifier.height(8.dp))
-                EditableSensSlider("Auto Drag (- Down / + Up)", recoil, -100, 100) {
-                    recoil = it; OverlayPrefs.setRecoilStrength(ctx, it)
+                EditableSensSlider("Up / Down (-100 Down / +100 Up)", recoilY, -100, 100) {
+                    recoilY = it; OverlayPrefs.setRecoilStrength(ctx, it)
                 }
-                TextButton(onClick = { recoil = 0; OverlayPrefs.setRecoilStrength(ctx, 0); Toast.makeText(ctx, "Recoil OFF (0)", Toast.LENGTH_SHORT).show() }) {
-                    Text("RESET RECOIL TO 0 (OFF)", color = glass.accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                EditableSensSlider("Left / Right (-100 Left / +100 Right)", recoilX, -100, 100) {
+                    recoilX = it; OverlayPrefs.setRecoilX(ctx, it)
+                }
+                EditableSensSlider("Drag Speed (0 - 1500)", recoilSpeed, 0, 1500) {
+                    recoilSpeed = it; OverlayPrefs.setRecoilSpeed(ctx, it)
+                }
+                EditableSensSlider("Drag Limit (0 = Unlimited • Max 1500)", recoilLimit, 0, 1500) {
+                    recoilLimit = it; OverlayPrefs.setRecoilLimit(ctx, it)
+                }
+                TextButton(onClick = {
+                    recoilY = 0; recoilX = 0
+                    OverlayPrefs.setRecoilStrength(ctx, 0)
+                    OverlayPrefs.setRecoilX(ctx, 0)
+                    Toast.makeText(ctx, "Recoil Y & X reset to 0 (OFF)", Toast.LENGTH_SHORT).show()
+                }) {
+                    Text("RESET UP/DOWN & LEFT/RIGHT TO 0", color = glass.accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }

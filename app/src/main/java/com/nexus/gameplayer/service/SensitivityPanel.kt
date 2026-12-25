@@ -23,11 +23,11 @@ object SensitivityPanel {
         val rimHex = if (isFire) "#CCFF9642" else "#B320E3FF"
 
         var smoothVal = OverlayPrefs.getSmoothSens(ctx)
-        var hsKey = OverlayPrefs.getHsKey(ctx)
-        var hsSpeed = OverlayPrefs.getHsSpeed(ctx)
-        var hsLimit = OverlayPrefs.getHsLimit(ctx)
         var recoilKey = OverlayPrefs.getRecoilKey(ctx)
-        var recoilVal = OverlayPrefs.getRecoilStrength(ctx)
+        var recoilY = OverlayPrefs.getRecoilStrength(ctx)
+        var recoilX = OverlayPrefs.getRecoilX(ctx)
+        var recoilSpeed = OverlayPrefs.getRecoilSpeed(ctx)
+        var recoilLimit = OverlayPrefs.getRecoilLimit(ctx)
 
         val root = FrameLayout(ctx).apply { setBackgroundColor(Color.parseColor("#88000000")) }
         val card = LinearLayout(ctx).apply {
@@ -48,8 +48,7 @@ object SensitivityPanel {
         hdr.addView(TextView(ctx).apply {
             text = "🎯 SENSITIVITY PRO ENGINE"
             setTextColor(Color.parseColor(accentHex))
-            textSize = 15.5f
-            setTypeface(null, Typeface.BOLD)
+            textSize = 15.5f; setTypeface(null, Typeface.BOLD)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         })
         hdr.addView(TextView(ctx).apply {
@@ -102,16 +101,11 @@ object SensitivityPanel {
             }
             val edit = EditText(ctx).apply {
                 setText(initVal.toString())
-                setTextColor(Color.WHITE)
-                textSize = 13f
-                setTypeface(null, Typeface.BOLD)
-                gravity = Gravity.CENTER
+                setTextColor(Color.WHITE); textSize = 13f; setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER
                 inputType = if (minVal < 0) InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_SIGNED else InputType.TYPE_CLASS_NUMBER
                 setPadding(16, 8, 16, 8)
                 background = GradientDrawable().apply {
-                    setColor(Color.parseColor(chipHex))
-                    setStroke(2, Color.parseColor(accentHex))
-                    cornerRadius = 16f
+                    setColor(Color.parseColor(chipHex)); setStroke(2, Color.parseColor(accentHex)); cornerRadius = 16f
                 }
                 layoutParams = LinearLayout.LayoutParams(150, LinearLayout.LayoutParams.WRAP_CONTENT)
             }
@@ -192,11 +186,11 @@ object SensitivityPanel {
             body.addView(row)
         }
 
-        // 1. ULTRA SMOOTH MOUSE ENGINE (0 - 200, Editable)
+        // 1. ULTRA SMOOTH MOUSE ENGINE (0 - 200)
         body.addView(sectionTitle("1. ULTRA SMOOTH MOUSE ENGINE (0 - 200)"))
         editableSliderRow(
-            "Smooth & Speed Boost", 0, 200, smoothVal,
-            "Type number directly (0 = Raw, 100 = Pro, 200 = Hyper Smooth)"
+            "Mouse Smoothness", 0, 200, smoothVal,
+            "0 = Pure Raw 1:1 • Higher = Silky Smooth (never changes speed)"
         ) { smoothVal = it }
 
         body.addView(View(ctx).apply {
@@ -204,30 +198,35 @@ object SensitivityPanel {
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 2).apply { topMargin = 6; bottomMargin = 6 }
         })
 
-        // 2. AUTO HEADSHOT (VIEW LOCK ONLY + LONG-PRESS CONTINUOUS DRAG)
-        body.addView(sectionTitle("2. AUTO HEADSHOT (AIM LOCK ONLY • LONG PRESS)"))
-        keyBindRow("Headshot Key (e.g. Mouse-L)", hsKey) { hsKey = it }
-        editableSliderRow("Drag Speed (0 - 1500)", 0, 1500, hsSpeed, "0 = OFF • Higher = faster smooth head drag") { hsSpeed = it }
-        editableSliderRow("Drag Limit (0 - 1500)", 0, 1500, hsLimit, "0 = Continuous drag till key release • 1-1500 = Height cap") { hsLimit = it }
-
-        body.addView(View(ctx).apply {
-            setBackgroundColor(Color.parseColor("#33FFFFFF"))
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 2).apply { topMargin = 6; bottomMargin = 6 }
-        })
-
-        // 3. RECOIL CONTROL (-100 TO +100, SEPARATE KEY, EDITABLE)
-        body.addView(sectionTitle("3. RECOIL CONTROL (-100 DOWN / +100 UP)"))
-        keyBindRow("Recoil Key", recoilKey) { recoilKey = it }
-        val (recSb, recEd) = editableSliderRow(
-            "Recoil Auto Drag (-100 to +100)", -100, 100, recoilVal,
-            "0 = OFF • + = Upward drag • - = Downward drag"
-        ) { recoilVal = it }
+        // 2. RECOIL & AUTO DRAG ENGINE (UP/DOWN + LEFT/RIGHT + SPEED + LIMIT + SET KEY)
+        body.addView(sectionTitle("2. RECOIL & AUTO DRAG (AIM LOCK ONLY • 0ms)"))
+        keyBindRow("Recoil / Drag Key (e.g. Mouse-L)", recoilKey) { recoilKey = it }
+        val (recYSb, recYEd) = editableSliderRow(
+            "Up / Down Recoil (-100 to +100)", -100, 100, recoilY,
+            "0 = OFF • + = Drag UP • - = Drag DOWN"
+        ) { recoilY = it }
+        val (recXSb, recXEd) = editableSliderRow(
+            "Left / Right Recoil (-100 to +100)", -100, 100, recoilX,
+            "0 = OFF • + = Drag RIGHT • - = Drag LEFT"
+        ) { recoilX = it }
+        editableSliderRow(
+            "Drag Speed (0 - 1500)", 0, 1500, recoilSpeed,
+            "0 = OFF • Higher = Faster 0ms instant drag"
+        ) { recoilSpeed = it }
+        editableSliderRow(
+            "Drag Limit (0 - 1500)", 0, 1500, recoilLimit,
+            "0 = Continuous drag till key release • 1-1500 = Distance cap"
+        ) { recoilLimit = it }
 
         val zeroBtn = TextView(ctx).apply {
-            text = "SET RECOIL 0 (OFF)"; setTextColor(Color.parseColor(accentHex)); textSize = 11f; setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER
-            setPadding(16, 8, 16, 8)
+            text = "RESET UP/DOWN & LEFT/RIGHT TO 0 (OFF)"
+            setTextColor(Color.parseColor(accentHex)); textSize = 11f; setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER
+            setPadding(18, 10, 18, 10)
             background = GradientDrawable().apply { setColor(Color.parseColor(chipHex)); cornerRadius = 16f }
-            setOnClickListener { recoilVal = 0; recSb.progress = 100; recEd.setText("0") }
+            setOnClickListener {
+                recoilY = 0; recYSb.progress = 100; recYEd.setText("0")
+                recoilX = 0; recXSb.progress = 100; recXEd.setText("0")
+            }
         }
         body.addView(zeroBtn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = 8 })
 
@@ -251,13 +250,13 @@ object SensitivityPanel {
             setOnClickListener {
                 onSensKey = null
                 OverlayPrefs.setSmoothSens(ctx, smoothVal)
-                OverlayPrefs.setHsKey(ctx, hsKey)
-                OverlayPrefs.setHsSpeed(ctx, hsSpeed)
-                OverlayPrefs.setHsLimit(ctx, hsLimit)
                 OverlayPrefs.setRecoilKey(ctx, recoilKey)
-                OverlayPrefs.setRecoilStrength(ctx, recoilVal)
+                OverlayPrefs.setRecoilStrength(ctx, recoilY)
+                OverlayPrefs.setRecoilX(ctx, recoilX)
+                OverlayPrefs.setRecoilSpeed(ctx, recoilSpeed)
+                OverlayPrefs.setRecoilLimit(ctx, recoilLimit)
                 onUpdated()
-                Toast.makeText(ctx, "Sensitivity Pro Saved!", Toast.LENGTH_SHORT).show()
+                Toast.makeText(ctx, "Sensitivity & Recoil Engine Saved!", Toast.LENGTH_SHORT).show()
                 onClose()
             }
         })
