@@ -17,7 +17,8 @@ object NexusTouchServer {
     private const val PROTO = "PONG_V4"
     @Volatile private var grabBinPath = ""
     @Volatile private var activeGrabProc: Process? = null
-    private val pointers = LinkedHashMap<Int, FloatArray>()
+    private val pointers = java.util.TreeMap<Int, FloatArray>()
+    private var lastMoveTime = 0L
     private var downTime = 0L
     private var imInstance: Any? = null
     private var injectMethod: Method? = null
@@ -211,7 +212,10 @@ object NexusTouchServer {
     private fun handleMove(id: Int, x: Float, y: Float) {
         val pt = pointers[id] ?: return
         pt[0] = x; pt[1] = y
-        dispatch(MotionEvent.ACTION_MOVE, SystemClock.uptimeMillis())
+        val now = SystemClock.uptimeMillis()
+        val t = if (now <= lastMoveTime) lastMoveTime + 1L else now
+        lastMoveTime = t
+        dispatch(MotionEvent.ACTION_MOVE, t)
     }
 
     @Synchronized
