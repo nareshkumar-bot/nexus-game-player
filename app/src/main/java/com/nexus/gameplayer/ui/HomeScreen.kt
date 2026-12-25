@@ -202,7 +202,7 @@ fun HomeScreen(
                         Icon(Icons.Default.Tune, null, tint = glass.accent, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
                         Text(
-                            "Smooth: ${com.nexus.gameplayer.service.OverlayPrefs.getSmoothSens(ctx)}  •  Rec Y:${com.nexus.gameplayer.service.OverlayPrefs.getRecoilStrength(ctx)} X:${com.nexus.gameplayer.service.OverlayPrefs.getRecoilX(ctx)}"Empty") "OFF" else it }}  •  Rec: ${com.nexus.gameplayer.service.OverlayPrefs.getRecoilStrength(ctx)}",
+                            "Smooth: ${com.nexus.gameplayer.service.OverlayPrefs.getSmoothSens(ctx)}  •  Rec Y:${com.nexus.gameplayer.service.OverlayPrefs.getRecoilStrength(ctx)} X:${com.nexus.gameplayer.service.OverlayPrefs.getRecoilX(ctx)}",
                             color = glass.textPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold
                         )
                     }
