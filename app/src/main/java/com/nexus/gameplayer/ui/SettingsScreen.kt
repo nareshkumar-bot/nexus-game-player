@@ -36,6 +36,7 @@ fun SettingsScreen(isFireMode: Boolean, onToggleTheme: (Boolean) -> Unit) {
     val prefs = remember { ctx.getSharedPreferences("nexus_settings", Context.MODE_PRIVATE) }
     var hapticOn by remember { mutableStateOf(prefs.getBoolean("haptic_on", true)) }
     var showTouch by remember { mutableStateOf(prefs.getBoolean("show_touch", false)) }
+    var pointerSpeed by remember { mutableIntStateOf(prefs.getInt("mouse_pointer_speed", 100)) }
 
     Column(
         modifier = Modifier
@@ -102,6 +103,26 @@ fun SettingsScreen(isFireMode: Boolean, onToggleTheme: (Boolean) -> Unit) {
                 SettingToggleRow(Icons.Default.TouchApp, "Show Touch Points", "Display visual dots where touches are injected", showTouch) {
                     showTouch = it; prefs.edit().putBoolean("show_touch", it).apply()
                 }
+                HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp), color = glass.glassBorder.copy(alpha = 0.3f))
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Mouse, null, tint = glass.accent, modifier = Modifier.size(22.dp))
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Mouse Pointer Speed", color = glass.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        Text("Fixed 1:1 cursor speed (separate from View aim)", color = glass.textSecondary, fontSize = 11.sp)
+                    }
+                    Text("${pointerSpeed}%", color = glass.accent, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+                }
+                Slider(
+                    value = pointerSpeed.toFloat(),
+                    onValueChange = {
+                        val v = (it.toInt() / 5) * 5
+                        pointerSpeed = v.coerceIn(10, 300)
+                        prefs.edit().putInt("mouse_pointer_speed", pointerSpeed).apply()
+                    },
+                    valueRange = 10f..300f,
+                    colors = SliderDefaults.colors(thumbColor = glass.accent, activeTrackColor = glass.accent)
+                )
             }
         }
 
@@ -127,7 +148,7 @@ fun SettingsScreen(isFireMode: Boolean, onToggleTheme: (Boolean) -> Unit) {
             onClick = {
                 SensitivityPrefs.reset(ctx)
                 prefs.edit().clear().apply()
-                hapticOn = true; showTouch = false
+                hapticOn = true; showTouch = false; pointerSpeed = 100
                 onToggleTheme(false)
                 Toast.makeText(ctx, "All app settings reset to default!", Toast.LENGTH_SHORT).show()
             },

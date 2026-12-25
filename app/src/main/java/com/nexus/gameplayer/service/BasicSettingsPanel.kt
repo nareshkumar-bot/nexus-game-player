@@ -112,6 +112,7 @@ object BasicSettingsPanel {
         addSection("BASIC & CURSOR")
         addToggle("Show Touch Point", "show_touch", false)
         addSlider("Keymap Transparency", 0, 100, prefs.getInt("keymap_alpha", 0), "%") { prefs.edit().putInt("keymap_alpha", it).apply() }
+        addSlider("Mouse Pointer Speed", 10, 300, prefs.getInt("mouse_pointer_speed", 100), "%") { prefs.edit().putInt("mouse_pointer_speed", it).apply() }
         addSlider("Cursor Size", 16, 42, prefs.getInt("cursor_size", 24), "px") { prefs.edit().putInt("cursor_size", it).apply() }
         addChipRow(
             "Cursor Color",
