@@ -14,7 +14,7 @@ import java.net.Socket
 import java.util.concurrent.Executors
 
 object NexusTouchServer {
-    private const val PROTO = "PONG_V104"
+    private const val PROTO = "PONG_V105"
     @Volatile private var grabBinPath = ""
     @Volatile private var activeGrabProc: Process? = null
     private val pointers = java.util.TreeMap<Int, FloatArray>()
@@ -458,108 +458,126 @@ object NexusTouchServer {
         Thread({
             runCatching { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_AUDIO) }
             while (true) {
-                var act = 0; var pidOut = daemonViewPid
-                var ax = 0f; var ay = 0f; var waitNs = 16_000_000L
+                var act = 0 // 1=down, 2=move, 3=up, 4=0ms same-frame down+far-jump
+                var pidOut = daemonViewPid
+                var ax = 0f; var ay = 0f; var bx = 0f; var by = 0f
+                var waitNs = 16_000_000L
                 val nowNs = System.nanoTime()
-                val dtSec = if (daemonLastTickNs == 0L) 0.004f else ((nowNs - daemonLastTickNs) / 1_000_000_000f).coerceIn(0.001f, 0.020f)
+                val dtSec = if (daemonLastTickNs == 0L) 0.002f else ((nowNs - daemonLastTickNs) / 1_000_000_000f).coerceIn(0.0005f, 0.020f)
                 daemonLastTickNs = nowNs
 
                 synchronized(daemonAimLock) {
+                    val farX = (aimScrW + 12000f).coerceAtMost(24000f)
+                    val ox = aimOriginX.coerceIn(aimScrW * 0.68f, aimScrW * 0.82f)
+                    val oy = aimOriginY.coerceIn(aimScrH * 0.26f, aimScrH * 0.48f)
+
                     if (daemonSyncedFromFire) {
                         daemonSyncedFromFire = false
-                        daemonCurX = aimOriginX; daemonCurY = aimOriginY
-                        daemonNeedFarJump = true; daemonFarJumpNs = nowNs + 8_000_000L
-                    }
-                    if (!aimLocked) {
+                        daemonCurX = farX; daemonCurY = oy
+                        daemonAccDx = 0f; daemonAccDy = 0f; daemonRemX = 0f; daemonRemY = 0f
+                        act = 2; pidOut = daemonViewPid; ax = farX; ay = oy
+                        daemonLastSendNs = nowNs; waitNs = 2_000_000L
+                    } else if (!aimLocked) {
                         if (daemonViewDown) { act = 3; pidOut = daemonViewPid; daemonViewDown = false }
                         daemonPendingReDown = false; daemonNeedReset = false; daemonNeedFarJump = false
                         waitNs = 50_000_000L
+                    } else if (daemonPendingReDown) {
+                        if (nowNs >= daemonWrapReadyNs) {
+                            daemonPendingReDown = false; daemonNeedFarJump = false
+                            daemonAccDx = 0f; daemonAccDy = 0f; daemonRemX = 0f; daemonRemY = 0f
+                            daemonCurX = farX; daemonCurY = oy; daemonViewDown = true
+                            act = 4; pidOut = daemonViewPid; ax = ox; ay = oy; bx = farX; by = oy
+                            daemonLastSendNs = nowNs; waitNs = 2_000_000L
+                        } else {
+                            waitNs = (daemonWrapReadyNs - nowNs).coerceIn(300_000L, 2_500_000L)
+                        }
+                    } else if (daemonNeedReset && daemonViewDown) {
+                        daemonNeedReset = false; daemonNeedFarJump = false
+                        act = 3; pidOut = daemonViewPid; daemonViewDown = false
+                        daemonViewPid = if (daemonViewPid == 14) 13 else 14
+                        daemonPendingReDown = true; daemonWrapReadyNs = nowNs + 2_000_000L; waitNs = 2_000_000L
+                    } else if (!daemonViewDown) {
+                        // 0ms Same-Frame Down + Far-Boundary Launch (zero 8ms wait)
+                        daemonViewPid = if (daemonViewPid == 14) 13 else 14
+                        daemonNeedFarJump = false
+                        daemonAccDx = 0f; daemonAccDy = 0f; daemonRemX = 0f; daemonRemY = 0f
+                        daemonCurX = farX; daemonCurY = oy; daemonViewDown = true
+                        act = 4; pidOut = daemonViewPid; ax = ox; ay = oy; bx = farX; by = oy
+                        daemonLastSendNs = nowNs; waitNs = 2_000_000L
                     } else {
-                        val ox = aimOriginX.coerceIn(aimScrW * 0.68f, aimScrW * 0.82f)
-                        val oy = aimOriginY.coerceIn(aimScrH * 0.26f, aimScrH * 0.48f)
+                        val hasFreshInput = (daemonAccDx != 0f || daemonAccDy != 0f)
+                        if (hasFreshInput) {
+                            daemonRemX += daemonAccDx * aimScaleX
+                            daemonRemY += daemonAccDy * aimScaleY
+                            daemonAccDx = 0f; daemonAccDy = 0f
+                        }
 
-                        if (daemonPendingReDown) {
-                            if (nowNs >= daemonWrapReadyNs) {
-                                daemonPendingReDown = false; daemonCurX = ox; daemonCurY = oy; daemonViewDown = true
-                                daemonNeedFarJump = true; daemonFarJumpNs = nowNs + 8_000_000L
-                                act = 1; pidOut = daemonViewPid; ax = ox; ay = oy
-                                daemonLastSendNs = nowNs; waitNs = 8_000_000L
-                            } else {
-                                waitNs = (daemonWrapReadyNs - nowNs).coerceIn(300_000L, 2_500_000L)
+                        val hasRec = daemonRecoilActive && daemonRecSpeed > 0 && (daemonRecY != 0 || daemonRecX != 0)
+                        if (hasRec) {
+                            val baseSpd = daemonRecSpeed * 6.5f * daemonRecDpi
+                            var rx = (daemonRecX / 100f) * baseSpd * dtSec
+                            var ry = -(daemonRecY / 100f) * baseSpd * dtSec
+                            val rMag = kotlin.math.hypot(rx.toDouble(), ry.toDouble()).toFloat()
+                            if (daemonRecLimit > 0 && rMag > 0.01f) {
+                                val lim = daemonRecLimit * 3.5f * daemonRecDpi
+                                val rem = lim - daemonRecDragged
+                                if (rem <= 0.2f) { rx = 0f; ry = 0f }
+                                else if (rMag > rem) { val k = rem / rMag; rx *= k; ry *= k }
                             }
-                        } else if (daemonNeedReset && daemonViewDown) {
-                            daemonNeedReset = false; daemonNeedFarJump = false
-                            act = 3; pidOut = daemonViewPid; daemonViewDown = false
-                            daemonViewPid = if (daemonViewPid == 14) 13 else 14
-                            daemonPendingReDown = true; daemonWrapReadyNs = nowNs + 2_000_000L; waitNs = 2_000_000L
-                        } else if (!daemonViewDown) {
-                            daemonViewPid = if (daemonViewPid == 14) 13 else 14
-                            daemonCurX = ox; daemonCurY = oy; daemonViewDown = true
-                            daemonNeedFarJump = true; daemonFarJumpNs = nowNs + 8_000_000L
-                            act = 1; pidOut = daemonViewPid; ax = ox; ay = oy
-                            daemonLastSendNs = nowNs; waitNs = 8_000_000L
-                        } else if (daemonNeedFarJump) {
-                            // One-time 8ms launch to +12,000px outside right boundary (level Y -> never re-enters real screen!)
-                            if (nowNs >= daemonFarJumpNs) {
-                                daemonNeedFarJump = false
-                                daemonAccDx = 0f; daemonAccDy = 0f; daemonRemX = 0f; daemonRemY = 0f
-                                daemonCurX = (aimScrW + 12000f).coerceAtMost(24000f)
-                                daemonCurY = oy
+                            val app = kotlin.math.hypot(rx.toDouble(), ry.toDouble()).toFloat()
+                            if (app > 0.01f) { daemonRemX += rx; daemonRemY += ry; daemonRecDragged += app; daemonLastInputNs = nowNs }
+                        }
+
+                        val remDist = kotlin.math.hypot(daemonRemX.toDouble(), daemonRemY.toDouble()).toFloat()
+                        if (remDist >= 0.03f) {
+                            val elapsedNs = if (daemonLastSendNs == 0L) 4_000_000L else (nowNs - daemonLastSendNs)
+                            // NO LIMIT polling on fresh mouse packets; 500Hz (2ms) glide on smoothing tail
+                            val ready = hasFreshInput || elapsedNs >= 2_000_000L
+                            if (ready) {
+                                val dtStepSec = (elapsedNs / 1_000_000_000f).coerceIn(0.001f, 0.020f)
+                                val take = if (aimSmooth == 0 || remDist < 0.08f) {
+                                    1.0f
+                                } else {
+                                    val cutoffHz = 120.0 * Math.pow(0.10, aimSmooth / 200.0)
+                                    (1.0 - Math.exp(-dtStepSec * cutoffHz)).toFloat().coerceIn(0.04f, 1.0f)
+                                }
+
+                                var stepX = daemonRemX * take
+                                var stepY = daemonRemY * take
+
+                                // Time-scaled velocity cap (blocks Free Fire accel spikes without losing distance)
+                                val dtMs = (elapsedNs / 1_000_000f).coerceIn(1f, 16f)
+                                val maxStepX = 5.5f * dtMs
+                                val maxStepY = 18.0f * dtMs
+                                if (kotlin.math.abs(stepX) > maxStepX) stepX = if (stepX > 0f) maxStepX else -maxStepX
+                                if (kotlin.math.abs(stepY) > maxStepY) stepY = if (stepY > 0f) maxStepY else -maxStepY
+
+                                daemonRemX -= stepX; daemonRemY -= stepY
+
+                                // Keep Y speed uniform even if Y crosses top/bottom screen edge
+                                val yOut = if (daemonCurY < 0f || daemonCurY > aimScrH) stepY * 0.26f else stepY
+
+                                daemonCurX = (daemonCurX + stepX).coerceIn(-28000f, 28000f)
+                                daemonCurY = (daemonCurY + yOut).coerceIn(-28000f, 28000f)
                                 act = 2; pidOut = daemonViewPid; ax = daemonCurX; ay = daemonCurY
-                                daemonLastSendNs = nowNs; waitNs = 4_000_000L
+                                daemonLastSendNs = nowNs
+                                val left = kotlin.math.hypot(daemonRemX.toDouble(), daemonRemY.toDouble())
+                                waitNs = if (left >= 0.03 || hasRec) 2_000_000L else 22_000_000L
                             } else {
-                                daemonAccDx = 0f; daemonAccDy = 0f
-                                waitNs = (daemonFarJumpNs - nowNs).coerceIn(300_000L, 8_000_000L)
+                                waitNs = (2_000_000L - elapsedNs).coerceIn(250_000L, 2_000_000L)
                             }
                         } else {
-                            if (daemonAccDx != 0f || daemonAccDy != 0f) {
-                                daemonRemX += daemonAccDx * aimScaleX
-                                daemonRemY += daemonAccDy * aimScaleY
-                                daemonAccDx = 0f; daemonAccDy = 0f
-                            }
-
-                            val hasRec = daemonRecoilActive && daemonRecSpeed > 0 && (daemonRecY != 0 || daemonRecX != 0)
-                            if (hasRec) {
-                                val baseSpd = daemonRecSpeed * 6.5f * daemonRecDpi
-                                var rx = (daemonRecX / 100f) * baseSpd * dtSec
-                                var ry = -(daemonRecY / 100f) * baseSpd * dtSec
-                                val rMag = kotlin.math.hypot(rx.toDouble(), ry.toDouble()).toFloat()
-                                if (daemonRecLimit > 0 && rMag > 0.01f) {
-                                    val lim = daemonRecLimit * 3.5f * daemonRecDpi
-                                    val rem = lim - daemonRecDragged
-                                    if (rem <= 0.2f) { rx = 0f; ry = 0f }
-                                    else if (rMag > rem) { val k = rem / rMag; rx *= k; ry *= k }
-                                }
-                                val app = kotlin.math.hypot(rx.toDouble(), ry.toDouble()).toFloat()
-                                if (app > 0.01f) { daemonRemX += rx; daemonRemY += ry; daemonRecDragged += app; daemonLastInputNs = nowNs }
-                            }
-
-                            // Pure 1:1 uniform aim permanently in Far-Boundary zone (zero reset, zero inside/outside shift!)
-                            val remDist = kotlin.math.hypot(daemonRemX.toDouble(), daemonRemY.toDouble()).toFloat()
-                            val pacingNs = 4_000_000L
-                            if (remDist >= 0.05f) {
-                                val elapsed = nowNs - daemonLastSendNs
-                                if (elapsed >= pacingNs) {
-                                    val take = if (aimSmooth == 0 || remDist < 0.25f) 1.0f else (1.0f - (aimSmooth / 200f) * 0.65f).coerceIn(0.35f, 1.0f)
-                                    val stepX = daemonRemX * take
-                                    val stepY = daemonRemY * take
-                                    daemonRemX -= stepX; daemonRemY -= stepY
-                                    daemonCurX = (daemonCurX + stepX).coerceIn(-28000f, 28000f)
-                                    daemonCurY = (daemonCurY + stepY).coerceIn(-28000f, 28000f)
-                                    act = 2; pidOut = daemonViewPid; ax = daemonCurX; ay = daemonCurY
-                                    daemonLastSendNs = nowNs
-                                    waitNs = if (kotlin.math.hypot(daemonRemX.toDouble(), daemonRemY.toDouble()) >= 0.05 || hasRec) 3_600_000L else 22_000_000L
-                                } else {
-                                    waitNs = (pacingNs - elapsed).coerceIn(300_000L, pacingNs)
-                                }
-                            } else {
-                                daemonRemX = 0f; daemonRemY = 0f
-                                waitNs = if (hasRec) 4_000_000L else 28_000_000L
-                            }
+                            daemonRemX = 0f; daemonRemY = 0f
+                            waitNs = if (hasRec) 2_000_000L else 28_000_000L
                         }
                     }
                 }
-                when (act) { 1 -> handleDown(pidOut, ax, ay); 2 -> handleMove(pidOut, ax, ay); 3 -> handleUp(pidOut) }
+                when (act) {
+                    1 -> handleDown(pidOut, ax, ay)
+                    2 -> handleMove(pidOut, ax, ay)
+                    3 -> handleUp(pidOut)
+                    4 -> { handleDown(pidOut, ax, ay); handleMove(pidOut, bx, by) }
+                }
                 daemonWakeLock.lock()
                 try { if (!daemonWakeSignaled) daemonWakeCond.awaitNanos(waitNs); daemonWakeSignaled = false }
                 catch (_: InterruptedException) {} finally { daemonWakeLock.unlock() }

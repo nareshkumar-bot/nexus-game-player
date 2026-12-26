@@ -208,8 +208,8 @@ class FloatingOverlayService : Service() {
         val active = isViewLocked && isOverlayVisible && editorOverlay == null && vNode != null
         val ox = (vNode?.x ?: (cachedScrW * 0.72f)) + 67f
         val oy = (vNode?.y ?: (cachedScrH * 0.40f)) + 67f
-        val sx = ((vNode?.sensX ?: 100).coerceIn(0, 1000) / 100f) * 0.55f * cachedDpiScale
-        val sy = ((vNode?.sensY ?: 100).coerceIn(0, 1000) / 100f) * 0.55f * cachedDpiScale
+        val sx = ((vNode?.sensX ?: 100).coerceIn(0, 1000) / 100f) * 0.11f * cachedDpiScale
+        val sy = ((vNode?.sensY ?: 100).coerceIn(0, 1000) / 100f) * 0.42f * cachedDpiScale
         InputInjector.configAim(active, ox, oy, sx, sy, cachedSmoothSens.coerceIn(0, 200), cachedScrW, cachedScrH, 1.0f)
     }
 
