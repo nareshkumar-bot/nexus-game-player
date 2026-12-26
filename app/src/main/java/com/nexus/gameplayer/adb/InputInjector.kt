@@ -30,7 +30,7 @@ object InputInjector {
     private fun expectedTag(): String = appCtx?.applicationInfo?.sourceDir ?: ""
 
     private fun connectDaemonSocket(): Boolean {
-        val want = "PONG_V101 ${expectedTag()}".trim()
+        val want = "PONG_V102 ${expectedTag()}".trim()
         return runCatching {
             val s = Socket()
             s.connect(InetSocketAddress("127.0.0.1", 27183), 250)
@@ -180,6 +180,8 @@ object InputInjector {
     fun resetAim() = send("ARESET")
 
     fun clearAll() = send("CLEARALL")
+
+    fun rawMouse(dx: Int, dy: Int) = send("RM $dx $dy")
     fun cleanRam(nexusPkg: String, gamePkg: String) = send("CLEAN $nexusPkg ${if (gamePkg.isBlank()) "none" else gamePkg}")
     fun setDnd(enabled: Boolean) = send("DND ${if (enabled) 1 else 0}")
     fun setGamePerf(gamePkg: String, fps: Int, mode: String) {

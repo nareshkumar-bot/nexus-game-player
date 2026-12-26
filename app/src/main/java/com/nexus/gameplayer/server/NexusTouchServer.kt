@@ -14,7 +14,7 @@ import java.net.Socket
 import java.util.concurrent.Executors
 
 object NexusTouchServer {
-    private const val PROTO = "PONG_V101"
+    private const val PROTO = "PONG_V102"
     @Volatile private var grabBinPath = ""
     @Volatile private var activeGrabProc: Process? = null
     private val pointers = java.util.TreeMap<Int, FloatArray>()
@@ -229,6 +229,7 @@ object NexusTouchServer {
             "FSTATE" -> { daemonFiring = (p[1] == "1"); return }
             "ARESET" -> { handleResetAim(); return }
             "CLEARALL" -> { handleClearAll(); return }
+            "RM" -> { if (p.size >= 3) onDaemonRawDelta(p[1].toIntOrNull() ?: 0, p[2].toIntOrNull() ?: 0); return }
         }
         val id = p[1].toIntOrNull() ?: return
         when (p[0]) {
@@ -384,8 +385,8 @@ object NexusTouchServer {
         val w = (p[7].toFloatOrNull() ?: 2400f).coerceAtLeast(640f)
         val h = (p[8].toFloatOrNull() ?: 1080f).coerceAtLeast(360f)
 
-        val ox = rawOx.coerceIn(w * 0.54f, w * 0.72f)
-        val oy = rawOy.coerceIn(h * 0.28f, h * 0.62f)
+        val ox = rawOx.coerceIn(w * 0.68f, w * 0.82f)
+        val oy = rawOy.coerceIn(h * 0.26f, h * 0.48f)
 
         startDaemonAimPump()
         synchronized(daemonAimLock) {
@@ -465,8 +466,8 @@ object NexusTouchServer {
                         if (daemonViewDown) { act = 3; pidOut = daemonViewPid; daemonViewDown = false }
                         daemonPendingReDown = false; daemonNeedReset = false; waitNs = 50_000_000L
                     } else {
-                        val ox = aimOriginX.coerceIn(aimScrW * 0.54f, aimScrW * 0.72f)
-                        val oy = aimOriginY.coerceIn(aimScrH * 0.28f, aimScrH * 0.62f)
+                        val ox = aimOriginX.coerceIn(aimScrW * 0.68f, aimScrW * 0.82f)
+                        val oy = aimOriginY.coerceIn(aimScrH * 0.26f, aimScrH * 0.48f)
 
                         if (daemonAccDx != 0f || daemonAccDy != 0f) {
                             daemonRemX += daemonAccDx * aimScaleX
