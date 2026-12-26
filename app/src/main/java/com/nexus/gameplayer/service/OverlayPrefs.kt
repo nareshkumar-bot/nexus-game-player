@@ -52,6 +52,8 @@ object OverlayPrefs {
     fun setRecoil(ctx: Context, v: Int) = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putInt("recoil_val", v).apply()
     fun getSmoothSens(ctx: Context) = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getInt("smooth_sens", 80).coerceIn(0, 200)
     fun setSmoothSens(ctx: Context, v: Int) = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putInt("smooth_sens", v.coerceIn(0, 200)).apply()
+    fun getOobScale(ctx: Context) = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getInt("oob_scale", 25).coerceIn(5, 100)
+    fun setOobScale(ctx: Context, v: Int) = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putInt("oob_scale", v.coerceIn(5, 100)).apply()
     fun getHsKey(ctx: Context) = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getString("hs_key", "Empty") ?: "Empty"
     fun setHsKey(ctx: Context, k: String) = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putString("hs_key", k).apply()
     fun getHsSpeed(ctx: Context) = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getInt("hs_speed", 250).coerceIn(0, 1500)

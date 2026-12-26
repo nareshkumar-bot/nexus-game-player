@@ -14,7 +14,7 @@ import java.net.Socket
 import java.util.concurrent.Executors
 
 object NexusTouchServer {
-    private const val PROTO = "PONG_V102"
+    private const val PROTO = "PONG_V103"
     @Volatile private var grabBinPath = ""
     @Volatile private var activeGrabProc: Process? = null
     private val pointers = java.util.TreeMap<Int, FloatArray>()
@@ -36,6 +36,7 @@ object NexusTouchServer {
     @Volatile private var aimScaleX = 0.55f
     @Volatile private var aimScaleY = 0.55f
     @Volatile private var aimSmooth = 0
+    @Volatile private var aimOobScale = 0.25f
     @Volatile private var aimScrW = 2400f
     @Volatile private var aimScrH = 1080f
     private var daemonAccDx = 0f
@@ -384,6 +385,7 @@ object NexusTouchServer {
         val sm = (p[6].toIntOrNull() ?: 0).coerceIn(0, 200)
         val w = (p[7].toFloatOrNull() ?: 2400f).coerceAtLeast(640f)
         val h = (p[8].toFloatOrNull() ?: 1080f).coerceAtLeast(360f)
+        val oob = (p.getOrNull(9)?.toFloatOrNull() ?: 0.25f).coerceIn(0.05f, 1.0f)
 
         val ox = rawOx.coerceIn(w * 0.68f, w * 0.82f)
         val oy = rawOy.coerceIn(h * 0.26f, h * 0.48f)
@@ -392,7 +394,7 @@ object NexusTouchServer {
         synchronized(daemonAimLock) {
             val wasLocked = aimLocked
             aimScrW = w; aimScrH = h; aimOriginX = ox; aimOriginY = oy
-            aimScaleX = sx; aimScaleY = sy; aimSmooth = sm; aimLocked = locked
+            aimScaleX = sx; aimScaleY = sy; aimSmooth = sm; aimOobScale = oob; aimLocked = locked
             if (!locked) {
                 daemonAccDx = 0f; daemonAccDy = 0f; daemonRemX = 0f; daemonRemY = 0f
                 daemonRecoilActive = false; daemonFiring = false
@@ -515,12 +517,12 @@ object NexusTouchServer {
                             if (remDist >= 0.05f) {
                                 val elapsed = nowNs - daemonLastSendNs
                                 if (elapsed >= pacingNs) {
-                                    val take = if (aimSmooth == 0 || remDist < 0.25f) 1.0f else (1.0f - (aimSmooth / 200f) * 0.50f).coerceIn(0.50f, 1.0f)
+                                    val take = if (aimSmooth == 0 || remDist < 0.25f) 1.0f else (1.0f - (aimSmooth / 200f) * 0.85f).coerceIn(0.15f, 1.0f)
                                     val stepX = daemonRemX * take
                                     val stepY = daemonRemY * take
                                     daemonRemX -= stepX; daemonRemY -= stepY
 
-                                    val oobDamp = 0.45f
+                                    val oobDamp = aimOobScale
                                     val dxOut = if (daemonCurX < 0f || daemonCurX > aimScrW) stepX * oobDamp else stepX
                                     val dyOut = if (daemonCurY < 0f || daemonCurY > aimScrH) stepY * oobDamp else stepY
 

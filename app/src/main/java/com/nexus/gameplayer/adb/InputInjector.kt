@@ -30,7 +30,7 @@ object InputInjector {
     private fun expectedTag(): String = appCtx?.applicationInfo?.sourceDir ?: ""
 
     private fun connectDaemonSocket(): Boolean {
-        val want = "PONG_V102 ${expectedTag()}".trim()
+        val want = "PONG_V103 ${expectedTag()}".trim()
         return runCatching {
             val s = Socket()
             s.connect(InetSocketAddress("127.0.0.1", 27183), 250)
@@ -169,8 +169,8 @@ object InputInjector {
 
     fun setDisplayId(displayId: Int) = send("S $displayId")
 
-    fun configAim(locked: Boolean, ox: Float, oy: Float, sx: Float, sy: Float, smooth: Int, w: Float, h: Float) =
-        send("AIM ${if (locked) 1 else 0} ${fmt(ox)} ${fmt(oy)} ${fmt(sx)} ${fmt(sy)} $smooth ${fmt(w)} ${fmt(h)}")
+    fun configAim(locked: Boolean, ox: Float, oy: Float, sx: Float, sy: Float, smooth: Int, w: Float, h: Float, oobScale: Float = 0.25f) =
+        send("AIM ${if (locked) 1 else 0} ${fmt(ox)} ${fmt(oy)} ${fmt(sx)} ${fmt(sy)} $smooth ${fmt(w)} ${fmt(h)} ${fmt(oobScale)}")
 
     fun configRecoil(active: Boolean, rx: Int, ry: Int, speed: Int, limit: Int, dpi: Float) =
         send("REC ${if (active) 1 else 0} $rx $ry $speed $limit ${fmt(dpi)}")
