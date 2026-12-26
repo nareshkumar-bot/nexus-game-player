@@ -1037,7 +1037,9 @@ class FloatingOverlayService : Service() {
     }
 
     private fun handleKeyUp(keyName: String) {
-        if (keyName == "Mouse-L") { isFiring = false; if (InputInjector.daemonReady) InputInjector.setFiring(false) }
+        if (keyName == "Mouse-L") { isFiring = false; if (InputInjector.daemonReady) InputInjector.setFiring(false)
+        aimEngineAlive = false; signalAimEngine()
+        }
         if (cachedRecoilKey != "Empty" && keysMatch(cachedRecoilKey, keyName)) {
             recoilActive = false
             if (InputInjector.daemonReady) InputInjector.configRecoil(false, 0, 0, 0, 0, cachedDpiScale)
