@@ -30,7 +30,7 @@ object InputInjector {
     private fun expectedTag(): String = appCtx?.applicationInfo?.sourceDir ?: ""
 
     private fun connectDaemonSocket(): Boolean {
-        val want = "PONG_V100 ${expectedTag()}".trim()
+        val want = "PONG_V101 ${expectedTag()}".trim()
         return runCatching {
             val s = Socket()
             s.connect(InetSocketAddress("127.0.0.1", 27183), 250)

@@ -38,7 +38,14 @@ import kotlin.math.abs
 
 class FloatingOverlayService : Service() {
     private lateinit var wm: WindowManager
-    private fun safeAddView(v: View, lp: WindowManager.LayoutParams) { runCatching { wm.addView(v, lp) } }
+    private fun safeAddView(v: View, lp: WindowManager.LayoutParams) {
+        if ((lp.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE) != 0) {
+            val isFull = (lp.width == WindowManager.LayoutParams.MATCH_PARENT || lp.height == WindowManager.LayoutParams.MATCH_PARENT)
+            val maxA = if (isFull) 0.40f else 0.72f
+            if (lp.alpha > maxA || lp.alpha <= 0f) lp.alpha = maxA
+        }
+        runCatching { wm.addView(v, lp) }
+    }
     private var edgeTab: View? = null
     private var sidebarView: View? = null
     private var popupView: View? = null
@@ -706,20 +713,9 @@ class FloatingOverlayService : Service() {
     }
 
     private fun setSystemCursorHidden(hide: Boolean) {
-        if (hide && cursorHider == null) {
-            val hider = View(this).apply {
-                pointerIcon = PointerIcon.getSystemIcon(this@FloatingOverlayService, PointerIcon.TYPE_NULL)
-            }
-            val p = WindowManager.LayoutParams(
-                WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
-                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
-                PixelFormat.TRANSLUCENT
-            )
-            cursorHider = hider; safeAddView(hider, p)
-        } else if (!hide && cursorHider != null) {
-            runCatching { wm.removeView(cursorHider) }; cursorHider = null
-        }
+        // Disabled fullscreen touch-eating overlay (libnexus_grab already grabs mouse exclusively)
+        cursorHider?.let { runCatching { wm.removeView(it) } }
+        cursorHider = null
     }
 
     private fun activateForGame(name: String, pkg: String) {
