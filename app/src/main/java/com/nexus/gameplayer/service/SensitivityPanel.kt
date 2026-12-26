@@ -22,10 +22,6 @@ object SensitivityPanel {
         val chipHex = if (isFire) "#554D1906" else "#550D3856"
         val rimHex = if (isFire) "#CCFF9642" else "#B320E3FF"
 
-        val sensCfg = com.nexus.gameplayer.data.SensitivityPrefs.load(ctx)
-        var sensXVal = sensCfg.sensX
-        var sensYVal = sensCfg.sensY
-        var oobVal = OverlayPrefs.getOobScale(ctx)
         var smoothVal = OverlayPrefs.getSmoothSens(ctx)
         var recoilKey = OverlayPrefs.getRecoilKey(ctx)
         var recoilY = OverlayPrefs.getRecoilStrength(ctx)
@@ -190,26 +186,6 @@ object SensitivityPanel {
             body.addView(row)
         }
 
-        // 0. MAIN AIM & OUTSIDE BOUNDARY SPEED (LIVE - ZERO RESET)
-        body.addView(sectionTitle("0. AIM & BOUNDARY SPEED BALANCE"))
-        editableSliderRow(
-            "X Sensitivity (10 - 200)", 10, 200, sensXVal,
-            "Left / Right aim speed multiplier (100 = Normal)"
-        ) { sensXVal = it }
-        editableSliderRow(
-            "Y Sensitivity (10 - 200)", 10, 200, sensYVal,
-            "Up / Down aim & headshot drag multiplier (100 = Normal)"
-        ) { sensYVal = it }
-        editableSliderRow(
-            "Outside Boundary Speed % (5 - 100)", 5, 100, oobVal,
-            "Bahar fast lage to kam karo (e.g. 15-25) • Slow lage to badhao"
-        ) { oobVal = it }
-
-        body.addView(View(ctx).apply {
-            setBackgroundColor(Color.parseColor("#33FFFFFF"))
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 2).apply { topMargin = 6; bottomMargin = 6 }
-        })
-
         // 1. ULTRA SMOOTH MOUSE ENGINE (0 - 200)
         body.addView(sectionTitle("1. ULTRA SMOOTH MOUSE ENGINE (0 - 200)"))
         editableSliderRow(
@@ -273,8 +249,6 @@ object SensitivityPanel {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.3f)
             setOnClickListener {
                 onSensKey = null
-                com.nexus.gameplayer.data.SensitivityPrefs.save(ctx, sensCfg.copy(sensX = sensXVal, sensY = sensYVal))
-                OverlayPrefs.setOobScale(ctx, oobVal)
                 OverlayPrefs.setSmoothSens(ctx, smoothVal)
                 OverlayPrefs.setRecoilKey(ctx, recoilKey)
                 OverlayPrefs.setRecoilStrength(ctx, recoilY)

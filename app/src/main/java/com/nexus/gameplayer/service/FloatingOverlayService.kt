@@ -206,11 +206,11 @@ class FloatingOverlayService : Service() {
     private fun pushAimConfigToDaemon() {
         val vNode = ActiveGameState.cachedNodes.firstOrNull { it.kind == "VIEW" }
         val active = isViewLocked && isOverlayVisible && editorOverlay == null && vNode != null
-        val ox = (vNode?.x ?: (cachedScrW * 0.68f)) + 67f
-        val oy = (vNode?.y ?: (cachedScrH * 0.42f)) + 67f
-        val sx = ((vNode?.sensX ?: 100).coerceIn(0, 1000) / 100f) * 0.55f * cachedDpiScale * cachedGlobalSensX
-        val sy = ((vNode?.sensY ?: 100).coerceIn(0, 1000) / 100f) * 0.55f * cachedDpiScale * cachedGlobalSensY
-        InputInjector.configAim(active, ox, oy, sx, sy, cachedSmoothSens.coerceIn(0, 200), cachedScrW, cachedScrH, cachedOobScale)
+        val ox = (vNode?.x ?: (cachedScrW * 0.72f)) + 67f
+        val oy = (vNode?.y ?: (cachedScrH * 0.40f)) + 67f
+        val sx = ((vNode?.sensX ?: 100).coerceIn(0, 1000) / 100f) * 0.55f * cachedDpiScale
+        val sy = ((vNode?.sensY ?: 100).coerceIn(0, 1000) / 100f) * 0.55f * cachedDpiScale
+        InputInjector.configAim(active, ox, oy, sx, sy, cachedSmoothSens.coerceIn(0, 200), cachedScrW, cachedScrH, 1.0f)
     }
 
     private fun loadCachedSettings() {
