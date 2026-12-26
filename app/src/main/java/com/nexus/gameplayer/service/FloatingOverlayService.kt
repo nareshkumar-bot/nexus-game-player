@@ -80,6 +80,7 @@ class FloatingOverlayService : Service() {
     private val heldKeys = ConcurrentHashMap.newKeySet<String>()
     private var timerSec = 0
     private val VIEW_PID_A = 13
+    @Volatile private var cachedPollingHz = 0
     @Volatile private var cachedOobScale = 0.25f
     @Volatile private var cachedGlobalSensX = 1.0f
     @Volatile private var cachedGlobalSensY = 1.0f
@@ -208,9 +209,9 @@ class FloatingOverlayService : Service() {
         val active = isViewLocked && isOverlayVisible && editorOverlay == null && vNode != null
         val ox = (vNode?.x ?: (cachedScrW * 0.72f)) + 67f
         val oy = (vNode?.y ?: (cachedScrH * 0.40f)) + 67f
-        val sx = ((vNode?.sensX ?: 100).coerceIn(0, 1000) / 100f) * 0.11f * cachedDpiScale
-        val sy = ((vNode?.sensY ?: 100).coerceIn(0, 1000) / 100f) * 0.42f * cachedDpiScale
-        InputInjector.configAim(active, ox, oy, sx, sy, cachedSmoothSens.coerceIn(0, 200), cachedScrW, cachedScrH, 1.0f)
+        val sx = ((vNode?.sensX ?: 100).coerceIn(0, 1000) / 100f) * 0.095f * cachedDpiScale
+        val sy = ((vNode?.sensY ?: 100).coerceIn(0, 1000) / 100f) * 0.115f * cachedDpiScale
+        InputInjector.configAim(active, ox, oy, sx, sy, cachedSmoothSens.coerceIn(0, 100), cachedScrW, cachedScrH, 1.0f, cachedPollingHz)
     }
 
     private fun loadCachedSettings() {

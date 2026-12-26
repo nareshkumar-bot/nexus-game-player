@@ -23,6 +23,7 @@ object SensitivityPanel {
         val rimHex = if (isFire) "#CCFF9642" else "#B320E3FF"
 
         var smoothVal = OverlayPrefs.getSmoothSens(ctx)
+        var pollingHz = OverlayPrefs.getPollingRate(ctx)
         var recoilKey = OverlayPrefs.getRecoilKey(ctx)
         var recoilY = OverlayPrefs.getRecoilStrength(ctx)
         var recoilX = OverlayPrefs.getRecoilX(ctx)
@@ -187,11 +188,50 @@ object SensitivityPanel {
         }
 
         // 1. ULTRA SMOOTH MOUSE ENGINE (0 - 200)
-        body.addView(sectionTitle("1. ULTRA SMOOTH MOUSE ENGINE (0 - 200)"))
+        body.addView(sectionTitle("1. ULTRA SMOOTH MOUSE ENGINE (0 - 100)"))
         editableSliderRow(
-            "Mouse Smoothness", 0, 200, smoothVal,
-            "0 = Pure Raw 1:1 • Higher = Silky Smooth (never changes speed)"
+            "Mouse Smoothness", 0, 100, smoothVal,
+            "0 = Pure Raw 1:1 • 100 = Ultra Butter Smooth"
         ) { smoothVal = it }
+
+        body.addView(TextView(ctx).apply {
+            text = "Mouse Max Polling Rate"
+            setTextColor(Color.WHITE); textSize = 12.5f; setTypeface(null, Typeface.BOLD)
+            setPadding(0, 6, 0, 2)
+        })
+        body.addView(TextView(ctx).apply {
+            text = "Lower saves CPU on low-end phones • No Limit = 0ms fastest"
+            setTextColor(Color.parseColor("#9AC5DC")); textSize = 10f
+            setPadding(0, 0, 0, 8)
+        })
+        val pollRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+        val pollOptions = listOf(125 to "125Hz", 250 to "250Hz", 500 to "500Hz", 0 to "No Limit")
+        val pollBtns = mutableListOf<Pair<Int, TextView>>()
+        fun refreshPollChips() {
+            pollBtns.forEach { (hz, tv) ->
+                val sel = (pollingHz == hz)
+                tv.setTextColor(if (sel) Color.WHITE else Color.parseColor("#B8D8EA"))
+                tv.background = GradientDrawable().apply {
+                    setColor(Color.parseColor(if (sel) deepHex else chipHex))
+                    setStroke(2, Color.parseColor(if (sel) accentHex else "#44FFFFFF"))
+                    cornerRadius = 18f
+                }
+            }
+        }
+        pollOptions.forEach { (hz, title) ->
+            val btn = TextView(ctx).apply {
+                text = title; textSize = 11.5f; setTypeface(null, Typeface.BOLD); gravity = Gravity.CENTER
+                setPadding(6, 14, 6, 14)
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    setMargins(4, 0, 4, 0)
+                }
+                setOnClickListener { pollingHz = hz; refreshPollChips() }
+            }
+            pollBtns.add(hz to btn)
+            pollRow.addView(btn)
+        }
+        refreshPollChips()
+        body.addView(pollRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = 10 })
 
         body.addView(View(ctx).apply {
             setBackgroundColor(Color.parseColor("#33FFFFFF"))
@@ -250,6 +290,7 @@ object SensitivityPanel {
             setOnClickListener {
                 onSensKey = null
                 OverlayPrefs.setSmoothSens(ctx, smoothVal)
+                OverlayPrefs.setPollingRate(ctx, pollingHz)
                 OverlayPrefs.setRecoilKey(ctx, recoilKey)
                 OverlayPrefs.setRecoilStrength(ctx, recoilY)
                 OverlayPrefs.setRecoilX(ctx, recoilX)

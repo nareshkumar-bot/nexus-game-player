@@ -50,8 +50,10 @@ object OverlayPrefs {
     fun setEdge(ctx: Context, edge: String) = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putString("edge_pos", edge).apply()
     fun getRecoil(ctx: Context) = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getInt("recoil_val", 0)
     fun setRecoil(ctx: Context, v: Int) = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putInt("recoil_val", v).apply()
-    fun getSmoothSens(ctx: Context) = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getInt("smooth_sens", 80).coerceIn(0, 200)
-    fun setSmoothSens(ctx: Context, v: Int) = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putInt("smooth_sens", v.coerceIn(0, 200)).apply()
+    fun getSmoothSens(ctx: Context) = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getInt("smooth_sens", 80).coerceIn(0, 100)
+    fun setSmoothSens(ctx: Context, v: Int) = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putInt("smooth_sens", v.coerceIn(0, 100)).apply()
+    fun getPollingRate(ctx: Context) = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getInt("polling_rate_hz", 0)
+    fun setPollingRate(ctx: Context, hz: Int) = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putInt("polling_rate_hz", hz).apply()
     fun getOobScale(ctx: Context) = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getInt("oob_scale", 25).coerceIn(5, 100)
     fun setOobScale(ctx: Context, v: Int) = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putInt("oob_scale", v.coerceIn(5, 100)).apply()
     fun getHsKey(ctx: Context) = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getString("hs_key", "Empty") ?: "Empty"
