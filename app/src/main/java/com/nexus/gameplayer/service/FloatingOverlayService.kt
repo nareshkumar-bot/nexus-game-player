@@ -116,7 +116,7 @@ class FloatingOverlayService : Service() {
         return 3 + (abs(key.hashCode()) % 13)
     }
 
-    private fun releasePid(key: String): Int = keyPointerMap.remove(key) ?: (3 + (abs(key.hashCode()) % 13))
+    private fun releasePid(key: String): Int = keyPointerMap.remove(key) ?: (3 + (abs(key.hashCode()) % 10))
 
     private val activeKeyTouches = ConcurrentHashMap<String, MutableList<Triple<String, Int, Pair<Float, Float>>>>()
     @Volatile private var cachedSmoothSens = 50
@@ -852,6 +852,10 @@ class FloatingOverlayService : Service() {
             pushAimConfigToDaemon()
             if (!InputInjector.daemonReady) startAimLoop()
         } else {
+            activeKeyTouches.remove("Mouse-L")?.forEach { (slotKey, pid, pos) ->
+                InputInjector.up(pid, pos.first, pos.second)
+                releasePid(slotKey)
+            }
             pushAimConfigToDaemon()
             InputInjector.configRecoil(false, 0, 0, 0, 0, cachedDpiScale)
             InputInjector.setFiring(false)
@@ -961,6 +965,7 @@ class FloatingOverlayService : Service() {
             if (m.switchMouse && !didSwitchMouse) { didSwitchMouse = true; toggleMouseLock() }
 
             if (isViewLocked && keyName == "Mouse-L" && m.touchMode == "Press") {
+                if (pressedList.any { it.first == slotKey }) return@forEach
                 isFiring = true
                 if (InputInjector.daemonReady) InputInjector.setFiring(true)
                 else if (!viewDown) ensureViewFingerDown()
@@ -972,7 +977,7 @@ class FloatingOverlayService : Service() {
             val dur = m.tapDuration.toLong().coerceIn(0L, 500L)
             val interval = m.tapInterval.toLong().coerceIn(10L, 500L)
             when {
-                m.kind == "SWIPE" -> InputInjector.injectSwipe(cx, cy, m.endX + 36f, m.endY + 36f, m.swipeSpeed, pid)
+                m.kind == "SWIPE" -> { InputInjector.injectSwipe(cx, cy, m.endX + 36f, m.endY + 36f, m.swipeSpeed, pid); releasePid(slotKey) }
                 m.touchMode == "Tap" -> macroExec.execute {
                     runCatching {
                         if (dur > 0L) Thread.sleep(dur)
@@ -981,7 +986,7 @@ class FloatingOverlayService : Service() {
                     }
                 }
                 m.touchMode == "Down/Up Tap" -> macroExec.execute {
-                    runCatching { InputInjector.down(pid, cx, cy); Thread.sleep(dur.coerceAtLeast(25L)); InputInjector.up(pid, cx, cy) }
+                    runCatching { InputInjector.down(pid, cx, cy); Thread.sleep(dur.coerceAtLeast(25L)); InputInjector.up(pid, cx, cy); releasePid(slotKey) }
                 }
                 m.touchMode == "Up Trigger" -> {}
                 m.touchMode == "Crazy Tap" -> macroExec.execute {
@@ -1006,8 +1011,10 @@ class FloatingOverlayService : Service() {
                     }
                 }
                 else -> {
-                    pressedList.add(Triple(slotKey, pid, cx to cy))
-                    InputInjector.down(pid, cx, cy)
+                    if (pressedList.none { it.first == slotKey }) {
+                        pressedList.add(Triple(slotKey, pid, cx to cy))
+                        InputInjector.down(pid, cx, cy)
+                    }
                 }
             }
         }
@@ -1024,33 +1031,36 @@ class FloatingOverlayService : Service() {
         val cx = joy.x + (joy.radius / 2f) + 25f
         val cy = joy.y + (joy.radius / 2f) + 25f
         if (dx != 0f || dy != 0f) {
+            val nx = cx + dx; val ny = cy + dy
             if (!joyDown) {
-                joyDown = true; joyCurX = cx; joyCurY = cy
-                InputInjector.down(0, cx, cy)
+                joyDown = true; joyCurX = nx; joyCurY = ny
+                InputInjector.down(0, cx, cy); InputInjector.move(0, nx, ny)
+            } else if (nx != joyCurX || ny != joyCurY) {
+                joyCurX = nx; joyCurY = ny
+                InputInjector.move(0, nx, ny)
             }
-            joyCurX = cx + dx; joyCurY = cy + dy
-            InputInjector.move(0, joyCurX, joyCurY)
         } else if (joyDown) {
-            joyDown = false
-            InputInjector.up(0, joyCurX, joyCurY)
+            joyDown = false; InputInjector.up(0, joyCurX, joyCurY)
         }
     }
 
     private fun handleKeyUp(keyName: String) {
-        if (keyName == "Mouse-L") { isFiring = false; if (InputInjector.daemonReady) InputInjector.setFiring(false) }
         if (cachedRecoilKey != "Empty" && keysMatch(cachedRecoilKey, keyName)) {
             recoilActive = false
             if (InputInjector.daemonReady) InputInjector.configRecoil(false, 0, 0, 0, 0, cachedDpiScale)
-        }
-        if (!isViewLocked) {
-            if (keyName == "Mouse-R") { lastRightClickMs = System.currentTimeMillis(); return }
-            if (keyName == "Mouse-L") { InputInjector.up(2, cursorX, cursorY); return }
         }
         activeKeyTouches.remove(keyName)?.forEach { (slotKey, pid, pos) ->
             InputInjector.up(pid, pos.first, pos.second)
             releasePid(slotKey)
         }
-        if (keyName == "Mouse-L") { isFiring = false }
+        if (keyName == "Mouse-L") {
+            isFiring = false
+            if (InputInjector.daemonReady) InputInjector.setFiring(false)
+        }
+        if (!isViewLocked) {
+            if (keyName == "Mouse-R") { lastRightClickMs = System.currentTimeMillis(); return }
+            if (keyName == "Mouse-L") { InputInjector.up(2, cursorX, cursorY); return }
+        }
         val matched = ActiveGameState.cachedNodes.withIndex().filter { (_, n) ->
             n.kind != "JOYSTICK" && n.kind != "VIEW" && n.kind != "MACRO" && keysMatch(n.label, keyName)
         }
@@ -1067,7 +1077,7 @@ class FloatingOverlayService : Service() {
 
     private fun hideAllOverlays(killRemote: Boolean = true) {
         cleanupGameSessionModes()
-        isOverlayVisible = false; isViewLocked = false; isFiring = false; stopAimLoop(); heldKeys.clear()
+        isOverlayVisible = false; isViewLocked = false; isFiring = false; joyDown = false; activeKeyTouches.clear(); toggledHoldKeys.clear(); stopAimLoop(); heldKeys.clear(); InputInjector.configAim(false, 0f, 0f, 1f, 1f, 0, cachedScrW, cachedScrH); InputInjector.clearAll()
         ActiveGameState.isRunning = false; NexusAdbManager.getInstance(this).stopKeyListener(killRemote)
         listOf(edgeTab, sidebarView, popupView, editorOverlay, crosshairView, cursorView, cursorHider, lockBadge, fpsView, timerView, lockView, keymapHudView, touchOverlayView).forEach { it?.let { v -> runCatching { wm.removeView(v) } } }
         edgeTab = null; sidebarView = null; popupView = null; editorOverlay = null; crosshairView = null; cursorView = null; cursorHider = null; lockBadge = null; fpsView = null; timerView = null; lockView = null; keymapHudView = null; touchOverlayView = null
