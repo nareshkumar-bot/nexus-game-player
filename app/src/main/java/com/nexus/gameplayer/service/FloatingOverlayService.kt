@@ -1037,9 +1037,7 @@ class FloatingOverlayService : Service() {
     }
 
     private fun handleKeyUp(keyName: String) {
-        if (keyName == "Mouse-L") { isFiring = false; if (InputInjector.daemonReady) InputInjector.setFiring(false)
-        aimEngineAlive = false; signalAimEngine()
-        }
+        if (keyName == "Mouse-L") { isFiring = false; if (InputInjector.daemonReady) InputInjector.setFiring(false) }
         if (cachedRecoilKey != "Empty" && keysMatch(cachedRecoilKey, keyName)) {
             recoilActive = false
             if (InputInjector.daemonReady) InputInjector.configRecoil(false, 0, 0, 0, 0, cachedDpiScale)
@@ -1887,5 +1885,7 @@ class FloatingOverlayService : Service() {
 
     override fun onDestroy() {
         InputInjector.configAim(false, 0f, 0f, 1f, 1f, 0, cachedScrW, cachedScrH)
-        InputInjector.setFiring(false) super.onDestroy(); if (displayListenerRegistered) { runCatching { (getSystemService(Context.DISPLAY_SERVICE) as DisplayManager).unregisterDisplayListener(displayListener) }; displayListenerRegistered = false }; handler.removeCallbacks(watchRunnable); handler.removeCallbacks(joyLoop); stopAimLoop(); runCatching { Choreographer.getInstance().removeFrameCallback(fpsCallback) }; InputInjector.onTouchVisual = null; hideAllOverlays() }
+        InputInjector.setFiring(false)
+        aimEngineAlive = false; signalAimEngine()
+        super.onDestroy(); if (displayListenerRegistered) { runCatching { (getSystemService(Context.DISPLAY_SERVICE) as DisplayManager).unregisterDisplayListener(displayListener) }; displayListenerRegistered = false }; handler.removeCallbacks(watchRunnable); handler.removeCallbacks(joyLoop); stopAimLoop(); runCatching { Choreographer.getInstance().removeFrameCallback(fpsCallback) }; InputInjector.onTouchVisual = null; hideAllOverlays() }
 }
