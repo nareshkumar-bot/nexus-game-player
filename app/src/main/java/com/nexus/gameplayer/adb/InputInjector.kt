@@ -30,7 +30,7 @@ object InputInjector {
     private fun expectedTag(): String = appCtx?.applicationInfo?.sourceDir ?: ""
 
     private fun connectDaemonSocket(): Boolean {
-        val want = "PONG_V7 ${expectedTag()}".trim()
+        val want = "PONG_V8 ${expectedTag()}".trim()
         return runCatching {
             val s = Socket()
             s.connect(InetSocketAddress("127.0.0.1", 27183), 250)
@@ -168,6 +168,16 @@ object InputInjector {
     }
 
     fun setDisplayId(displayId: Int) = send("S $displayId")
+
+    fun configAim(locked: Boolean, ox: Float, oy: Float, sx: Float, sy: Float, smooth: Int, w: Float, h: Float) =
+        send("AIM ${if (locked) 1 else 0} ${fmt(ox)} ${fmt(oy)} ${fmt(sx)} ${fmt(sy)} $smooth ${fmt(w)} ${fmt(h)}")
+
+    fun configRecoil(active: Boolean, rx: Int, ry: Int, speed: Int, limit: Int, dpi: Float) =
+        send("REC ${if (active) 1 else 0} $rx $ry $speed $limit ${fmt(dpi)}")
+
+    fun setFiring(firing: Boolean) = send("FSTATE ${if (firing) 1 else 0}")
+
+    fun resetAim() = send("ARESET")
     fun cleanRam(nexusPkg: String, gamePkg: String) = send("CLEAN $nexusPkg ${if (gamePkg.isBlank()) "none" else gamePkg}")
     fun setDnd(enabled: Boolean) = send("DND ${if (enabled) 1 else 0}")
     fun setGamePerf(gamePkg: String, fps: Int, mode: String) {

@@ -178,6 +178,10 @@ class FloatingOverlayService : Service() {
     }
 
     private fun resetViewFinger() {
+        if (InputInjector.daemonReady) {
+            InputInjector.resetAim()
+            return
+        }
         synchronized(aimLockObj) {
             pendingRemX = 0f; pendingRemY = 0f
             needManualReset = true
@@ -411,10 +415,23 @@ class FloatingOverlayService : Service() {
     @Volatile private var cachedAimDeadzone = 2
     @Volatile private var cachedAimCurve = 1
 
+    private fun pushAimConfigToDaemon() {
+        val vNode = ActiveGameState.cachedNodes.firstOrNull { it.kind == "VIEW" }
+        val active = isViewLocked && isOverlayVisible && editorOverlay == null && vNode != null
+        val ox = (vNode?.x ?: (cachedScrW * 0.68f)) + 67f
+        val oy = (vNode?.y ?: (cachedScrH * 0.50f)) + 67f
+        val sx = ((vNode?.sensX ?: 100).coerceIn(0, 1000) / 100f) * 0.55f * cachedDpiScale
+        val sy = ((vNode?.sensY ?: 100).coerceIn(0, 1000) / 100f) * 0.55f * cachedDpiScale
+        InputInjector.configAim(active, ox, oy, sx, sy, cachedSmoothSens.coerceIn(0, 200), cachedScrW, cachedScrH)
+    }
+
     private fun loadCachedSettings() {
         val prefs = getSharedPreferences("nexus_settings", MODE_PRIVATE)
         cachedCursorStyle = prefs.getInt("cursor_style", 0)
         cachedDpiScale = (resources.displayMetrics.densityDpi / 420f).coerceIn(0.65f, 1.85f)
+        val sb = screenBounds()
+        cachedScrW = sb.width().toFloat().coerceAtLeast(800f)
+        cachedScrH = sb.height().toFloat().coerceAtLeast(480f)
         cachedPointerSpeed = prefs.getInt("mouse_pointer_speed", 100).coerceIn(10, 300)
         cachedSmoothSens = OverlayPrefs.getSmoothSens(this)
         cachedHsKey = OverlayPrefs.getHsKey(this)
@@ -425,6 +442,7 @@ class FloatingOverlayService : Service() {
         cachedRecoilX = OverlayPrefs.getRecoilX(this)
         cachedRecoilSpeed = OverlayPrefs.getRecoilSpeed(this)
         cachedRecoilLimit = OverlayPrefs.getRecoilLimit(this)
+        if (isViewLocked) pushAimConfigToDaemon()
     }
     private var joyDown = false
     private var joyCurX = 0f
@@ -792,6 +810,7 @@ class FloatingOverlayService : Service() {
                     cursorView?.postInvalidate()
                 } else {
                     // Pure 1:1 Linear Accumulation -> Instant 0ms Wake to Single-Thread GG Aim Engine
+                    if (InputInjector.daemonReady) return@startInputListener
                     if (kotlin.math.abs(dx) > 2000f || kotlin.math.abs(dy) > 2000f) return@startInputListener
                     val vNode = ActiveGameState.cachedNodes.firstOrNull { it.kind == "VIEW" } ?: return@startInputListener
                     val scaleX = (vNode.sensX.coerceIn(0, 1000) / 100f) * 0.55f * cachedDpiScale
@@ -820,7 +839,7 @@ class FloatingOverlayService : Service() {
             rawAccX = 0f; rawAccY = 0f
             pendingRemX = 0f; pendingRemY = 0f
             if (isViewLocked) {
-                wantViewActive = true
+                wantViewActive = !InputInjector.daemonReady
                 needForceLift = false
             } else {
                 isFiring = false; hsActive = false; recoilActive = false
@@ -830,8 +849,12 @@ class FloatingOverlayService : Service() {
         }
         if (isViewLocked) {
             loadCachedSettings()
-            startAimLoop()
+            pushAimConfigToDaemon()
+            if (!InputInjector.daemonReady) startAimLoop()
         } else {
+            pushAimConfigToDaemon()
+            InputInjector.configRecoil(false, 0, 0, 0, 0, cachedDpiScale)
+            InputInjector.setFiring(false)
             stopAimLoop()
         }
         handler.post {
@@ -860,10 +883,14 @@ class FloatingOverlayService : Service() {
         if (viewNode != null && keysMatch(viewNode.label, keyName)) { toggleMouseLock(); return }
         if (viewNode != null && viewNode.resetViewKey != "Empty" && keysMatch(viewNode.resetViewKey, keyName)) { resetViewFinger(); return }
 
-        // Unified Recoil & Auto Drag Trigger: ONLY when View Lock is ON — 0ms instant step + continuous smooth drag!
+        // Unified Recoil & Auto Drag Trigger: ONLY when View Lock is ON
         if (isViewLocked && cachedRecoilKey != "Empty" && keysMatch(cachedRecoilKey, keyName) &&
             cachedRecoilSpeed > 0 && (cachedRecoilVal != 0 || cachedRecoilX != 0) && viewNode != null
         ) {
+            if (InputInjector.daemonReady) {
+                recoilActive = true
+                InputInjector.configRecoil(true, cachedRecoilX, cachedRecoilVal, cachedRecoilSpeed, cachedRecoilLimit, cachedDpiScale)
+            } else {
             ensureViewFingerDown()
             var immX = 0f; var immY = 0f; var doImm = false
             synchronized(aimLockObj) {
@@ -888,8 +915,9 @@ class FloatingOverlayService : Service() {
                     doImm = true
                 }
             }
-            if (doImm) signalAimEngine()
-            startAimLoop()
+                if (doImm) signalAimEngine()
+                startAimLoop()
+            }
         }
 
         if (!isViewLocked) {
@@ -934,7 +962,8 @@ class FloatingOverlayService : Service() {
 
             if (isViewLocked && keyName == "Mouse-L" && m.touchMode == "Press") {
                 isFiring = true
-                if (!viewDown) ensureViewFingerDown()
+                if (InputInjector.daemonReady) InputInjector.setFiring(true)
+                else if (!viewDown) ensureViewFingerDown()
                 pressedList.add(Triple(slotKey, pid, cx to cy))
                 InputInjector.down(pid, cx, cy)
                 return@forEach
@@ -1008,7 +1037,11 @@ class FloatingOverlayService : Service() {
     }
 
     private fun handleKeyUp(keyName: String) {
-        if (cachedRecoilKey != "Empty" && keysMatch(cachedRecoilKey, keyName)) { recoilActive = false }
+        if (keyName == "Mouse-L") { isFiring = false; if (InputInjector.daemonReady) InputInjector.setFiring(false) }
+        if (cachedRecoilKey != "Empty" && keysMatch(cachedRecoilKey, keyName)) {
+            recoilActive = false
+            if (InputInjector.daemonReady) InputInjector.configRecoil(false, 0, 0, 0, 0, cachedDpiScale)
+        }
         if (!isViewLocked) {
             if (keyName == "Mouse-R") { lastRightClickMs = System.currentTimeMillis(); return }
             if (keyName == "Mouse-L") { InputInjector.up(2, cursorX, cursorY); return }
@@ -1850,5 +1883,7 @@ class FloatingOverlayService : Service() {
         }
     }
 
-    override fun onDestroy() { super.onDestroy(); if (displayListenerRegistered) { runCatching { (getSystemService(Context.DISPLAY_SERVICE) as DisplayManager).unregisterDisplayListener(displayListener) }; displayListenerRegistered = false }; handler.removeCallbacks(watchRunnable); handler.removeCallbacks(joyLoop); stopAimLoop(); runCatching { Choreographer.getInstance().removeFrameCallback(fpsCallback) }; InputInjector.onTouchVisual = null; hideAllOverlays() }
+    override fun onDestroy() {
+        InputInjector.configAim(false, 0f, 0f, 1f, 1f, 0, cachedScrW, cachedScrH)
+        InputInjector.setFiring(false) super.onDestroy(); if (displayListenerRegistered) { runCatching { (getSystemService(Context.DISPLAY_SERVICE) as DisplayManager).unregisterDisplayListener(displayListener) }; displayListenerRegistered = false }; handler.removeCallbacks(watchRunnable); handler.removeCallbacks(joyLoop); stopAimLoop(); runCatching { Choreographer.getInstance().removeFrameCallback(fpsCallback) }; InputInjector.onTouchVisual = null; hideAllOverlays() }
 }
